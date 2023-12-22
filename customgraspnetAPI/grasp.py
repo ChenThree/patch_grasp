@@ -20,15 +20,14 @@ EPS = 1e-8
 class Grasp():
 
     def __init__(self, *args):
-        '''
-        **Input:**
+        """**Input:**
 
         - args can be a numpy array or tuple of the score, width, height, depth, rotation_matrix, translation, object_id
 
         - the format of numpy array is [score, width, height, depth, rotation_matrix(9), translation(3), object_id]
 
         - the length of the numpy array is 17.
-        '''
+        """
         if len(args) == 0:
             self.grasp_array = np.array(
                 [0, 0.02, 0.02, 0.02, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, -1],
@@ -56,94 +55,84 @@ class Grasp():
 
     @property
     def score(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - float of the score.
-        '''
+        """
         return float(self.grasp_array[0])
 
     @score.setter
     def score(self, score):
-        '''
-        **input:**
+        """**input:**
 
         - float of the score.
-        '''
+        """
         self.grasp_array[0] = score
 
     @property
     def width(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - float of the width.
-        '''
+        """
         return float(self.grasp_array[1])
 
     @width.setter
     def width(self, width):
-        '''
-        **input:**
+        """**input:**
 
         - float of the width.
-        '''
+        """
         self.grasp_array[1] = width
 
     @property
     def height(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - float of the height.
-        '''
+        """
         return float(self.grasp_array[2])
 
     @height.setter
     def height(self, height):
-        '''
-        **input:**
+        """**input:**
 
         - float of the height.
-        '''
+        """
         self.grasp_array[2] = height
 
     @property
     def depth(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - float of the depth.
-        '''
+        """
         return float(self.grasp_array[3])
 
     @depth.setter
     def depth(self, depth):
-        '''
-        **input:**
+        """**input:**
 
         - float of the depth.
-        '''
+        """
         self.grasp_array[3] = depth
 
     @property
     def rotation_matrix(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - np.array of shape (3, 3) of the rotation matrix.
-        '''
+        """
         return self.grasp_array[4:13].reshape((3, 3))
 
     @rotation_matrix.setter
     def rotation_matrix(self, *args):
-        '''
-        **Input:**
+        """**Input:**
 
         - len(args) == 1: tuple of matrix
 
         - len(args) == 9: float of matrix
-        '''
+        """
         if len(args) == 1:
             self.grasp_array[4:13] = np.array(args[0],
                                               dtype=np.float64).reshape(9)
@@ -152,22 +141,20 @@ class Grasp():
 
     @property
     def translation(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - np.array of shape (3,) of the translation.
-        '''
+        """
         return self.grasp_array[13:16]
 
     @translation.setter
     def translation(self, *args):
-        '''
-        **Input:**
+        """**Input:**
 
         - len(args) == 1: tuple of x, y, z
 
         - len(args) == 3: float of x, y, z
-        '''
+        """
         if len(args) == 1:
             self.grasp_array[13:16] = np.array(args[0], dtype=np.float64)
         elif len(args) == 3:
@@ -175,32 +162,29 @@ class Grasp():
 
     @property
     def object_id(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - int of the object id that this grasp grasps
-        '''
+        """
         return int(self.grasp_array[16])
 
     @object_id.setter
     def object_id(self, object_id):
-        '''
-        **Input:**
+        """**Input:**
 
         - int of the object_id.
-        '''
+        """
         self.grasp_array[16] = object_id
 
     def transform(self, T):
-        '''
-        **Input:**
+        """**Input:**
 
         - T: np.array of shape (4, 4)
 
         **Output:**
 
         - Grasp instance after transformation, the original Grasp will also be changed.
-        '''
+        """
         rotation = T[:3, :3]
         translation = T[:3, 3]
         self.translation = np.dot(rotation, self.translation.reshape(
@@ -209,15 +193,14 @@ class Grasp():
         return self
 
     def to_open3d_geometry(self, color=None):
-        '''
-        **Input:**
+        """**Input:**
 
         - color: optional, tuple of shape (3) denotes (r, g, b), e.g., (1,0,0) for red
 
         **Ouput:**
 
         - list of open3d.geometry.Geometry of the gripper.
-        '''
+        """
         return plot_gripper_pro_max(self.translation,
                                     self.rotation_matrix,
                                     self.width,
@@ -229,11 +212,10 @@ class Grasp():
 class GraspGroup():
 
     def __init__(self, *args):
-        '''
-        **Input:**
+        """**Input:**
 
         - args can be (1) nothing (2) numpy array of grasp group array (3) str of the npy file.
-        '''
+        """
         if len(args) == 0:
             self.grasp_group_array = np.zeros((0, GRASP_ARRAY_LEN),
                                               dtype=np.float64)
@@ -248,11 +230,10 @@ class GraspGroup():
             raise ValueError('args must be nothing, numpy array or string.')
 
     def __len__(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - int of the length.
-        '''
+        """
         return len(self.grasp_group_array)
 
     def __repr__(self):
@@ -270,8 +251,7 @@ class GraspGroup():
         return repr + '----------'
 
     def __getitem__(self, index):
-        '''
-        **Input:**
+        """**Input:**
 
         - index: int, slice, list or np.ndarray.
 
@@ -280,7 +260,7 @@ class GraspGroup():
         - if index is int, return Grasp instance.
 
         - if index is slice, np.ndarray or list, return GraspGroup instance.
-        '''
+        """
         if type(index) == int:
             return Grasp(self.grasp_group_array[index])
         elif type(index) == slice:
@@ -299,148 +279,133 @@ class GraspGroup():
 
     @property
     def scores(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - numpy array of shape (-1, ) of the scores.
-        '''
+        """
         return self.grasp_group_array[:, 0]
 
     @scores.setter
     def scores(self, scores):
-        '''
-        **Input:**
+        """**Input:**
 
         - scores: numpy array of shape (-1, ) of the scores.
-        '''
+        """
         assert scores.size == len(self)
         self.grasp_group_array[:, 0] = copy.deepcopy(scores)
 
     @property
     def widths(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - numpy array of shape (-1, ) of the widths.
-        '''
+        """
         return self.grasp_group_array[:, 1]
 
     @widths.setter
     def widths(self, widths):
-        '''
-        **Input:**
+        """**Input:**
 
         - widths: numpy array of shape (-1, ) of the widths.
-        '''
+        """
         assert widths.size == len(self)
         self.grasp_group_array[:, 1] = copy.deepcopy(widths)
 
     @property
     def heights(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - numpy array of shape (-1, ) of the heights.
-        '''
+        """
         return self.grasp_group_array[:, 2]
 
     @heights.setter
     def heights(self, heights):
-        '''
-        **Input:**
+        """**Input:**
 
         - heights: numpy array of shape (-1, ) of the heights.
-        '''
+        """
         assert heights.size == len(self)
         self.grasp_group_array[:, 2] = copy.deepcopy(heights)
 
     @property
     def depths(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - numpy array of shape (-1, ) of the depths.
-        '''
+        """
         return self.grasp_group_array[:, 3]
 
     @depths.setter
     def depths(self, depths):
-        '''
-        **Input:**
+        """**Input:**
 
         - depths: numpy array of shape (-1, ) of the depths.
-        '''
+        """
         assert depths.size == len(self)
         self.grasp_group_array[:, 3] = copy.deepcopy(depths)
 
     @property
     def rotation_matrices(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - np.array of shape (-1, 3, 3) of the rotation matrices.
-        '''
+        """
         return self.grasp_group_array[:, 4:13].reshape((-1, 3, 3))
 
     @rotation_matrices.setter
     def rotation_matrices(self, rotation_matrices):
-        '''
-        **Input:**
+        """**Input:**
 
         - rotation_matrices: numpy array of shape (-1, 3, 3) of the rotation_matrices.
-        '''
+        """
         assert rotation_matrices.shape == (len(self), 3, 3)
         self.grasp_group_array[:, 4:13] = copy.deepcopy(
             rotation_matrices.reshape((-1, 9)))
 
     @property
     def translations(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - np.array of shape (-1, 3) of the translations.
-        '''
+        """
         return self.grasp_group_array[:, 13:16]
 
     @translations.setter
     def translations(self, translations):
-        '''
-        **Input:**
+        """**Input:**
 
         - translations: numpy array of shape (-1, 3) of the translations.
-        '''
+        """
         assert translations.shape == (len(self), 3)
         self.grasp_group_array[:, 13:16] = copy.deepcopy(translations)
 
     @property
     def object_ids(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - numpy array of shape (-1, ) of the object ids.
-        '''
+        """
         return self.grasp_group_array[:, 16]
 
     @object_ids.setter
     def object_ids(self, object_ids):
-        '''
-        **Input:**
+        """**Input:**
 
         - object_ids: numpy array of shape (-1, ) of the object_ids.
-        '''
+        """
         assert object_ids.size == len(self)
         self.grasp_group_array[:, 16] = copy.deepcopy(object_ids)
 
     def transform(self, T):
-        '''
-        **Input:**
+        """**Input:**
 
         - T: np.array of shape (4, 4)
 
         **Output:**
 
         - GraspGroup instance after transformation, the original GraspGroup will also be changed.
-        '''
+        """
         rotation = T[:3, :3]
         translation = T[:3, 3]
         self.translations = np.dot(
@@ -451,11 +416,10 @@ class GraspGroup():
         return self
 
     def add(self, element):
-        '''
-        **Input:**
+        """**Input:**
 
         - element: Grasp instance or GraspGroup instance.
-        '''
+        """
         if isinstance(element, Grasp):
             self.grasp_group_array = np.concatenate(
                 (self.grasp_group_array,
@@ -468,39 +432,35 @@ class GraspGroup():
         return self
 
     def remove(self, index):
-        '''
-        **Input:**
+        """**Input:**
 
         - index: list of the index of grasp
-        '''
+        """
         self.grasp_group_array = np.delete(self.grasp_group_array,
                                            index,
                                            axis=0)
         return self
 
     def from_npy(self, npy_file_path):
-        '''
-        **Input:**
+        """**Input:**
 
         - npy_file_path: string of the file path.
-        '''
+        """
         self.grasp_group_array = np.load(npy_file_path)
         return self
 
     def save_npy(self, npy_file_path):
-        '''
-        **Input:**
+        """**Input:**
 
         - npy_file_path: string of the file path.
-        '''
+        """
         np.save(npy_file_path, self.grasp_group_array)
 
     def to_open3d_geometry_list(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - list of open3d.geometry.Geometry of the grippers.
-        '''
+        """
         geometry = []
         for i in range(len(self.grasp_group_array)):
             g = Grasp(self.grasp_group_array[i])
@@ -508,15 +468,14 @@ class GraspGroup():
         return geometry
 
     def sort_by_score(self, reverse=False):
-        '''
-        **Input:**
+        """**Input:**
 
         - reverse: bool of order, if False, from high to low, if True, from low to high.
 
         **Output:**
 
         - no output but sort the grasp group.
-        '''
+        """
         score = self.grasp_group_array[:, 0]
         index = np.argsort(score)
         if not reverse:
@@ -525,15 +484,14 @@ class GraspGroup():
         return self
 
     def random_sample(self, numGrasp=20):
-        '''
-        **Input:**
+        """**Input:**
 
         - numGrasp: int of the number of sampled grasps.
 
         **Output:**
 
         - GraspGroup instance of sample grasps.
-        '''
+        """
         if numGrasp > self.__len__():
             raise ValueError(
                 'Number of sampled grasp should be no more than the total number of grasps in the group'
@@ -546,15 +504,14 @@ class GraspGroup():
         return shuffled_grasp_group
 
     def to_rect_grasp_group(self, camera):
-        '''
-        **Input:**
+        """**Input:**
 
         - camera: string of type of camera, 'realsense' or 'kinect'.
 
         **Output:**
 
         - RectGraspGroup instance or None.
-        '''
+        """
         tranlations = self.translations
         rotations = self.rotation_matrices
         depths = self.depths
@@ -585,8 +542,7 @@ class GraspGroup():
     def nms(self,
             translation_thresh=0.03,
             rotation_thresh=30.0 / 180.0 * np.pi):
-        '''
-        **Input:**
+        """**Input:**
 
         - translation_thresh: float of the translation threshold.
 
@@ -595,7 +551,7 @@ class GraspGroup():
         **Output:**
 
         - GraspGroup instance after nms.
-        '''
+        """
         from grasp_nms import nms_grasp
         return GraspGroup(
             nms_grasp(self.grasp_group_array, translation_thresh,
@@ -605,15 +561,14 @@ class GraspGroup():
 class RectGrasp():
 
     def __init__(self, *args):
-        '''
-        **Input:**
+        """**Input:**
 
         - args can be a numpy array or tuple of the center_x, center_y, open_x, open_y, height, score, object_id
 
         - the format of numpy array is [center_x, center_y, open_x, open_y, height, score, object_id]
 
         - the length of the numpy array is 7.
-        '''
+        """
         if len(args) == 1:
             if type(args[0]) == np.ndarray:
                 self.rect_grasp_array = copy.deepcopy(args[0])
@@ -632,58 +587,52 @@ class RectGrasp():
 
     @property
     def score(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - float of the score.
-        '''
+        """
         return self.rect_grasp_array[5]
 
     @score.setter
     def score(self, score):
-        '''
-        **input:**
+        """**input:**
 
         - float of the score.
-        '''
+        """
         self.rect_grasp_array[5] = score
 
     @property
     def height(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - float of the height.
-        '''
+        """
         return self.rect_grasp_array[4]
 
     @height.setter
     def height(self, height):
-        '''
-        **input:**
+        """**input:**
 
         - float of the height.
-        '''
+        """
         self.rect_grasp_array[4] = height
 
     @property
     def open_point(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - tuple of x,y of the open point.
-        '''
+        """
         return (self.rect_grasp_array[2], self.rect_grasp_array[3])
 
     @open_point.setter
     def open_point(self, *args):
-        '''
-        **Input:**
+        """**Input:**
 
         - len(args) == 1: tuple of x, y
 
         - len(args) == 2: float of x, y
-        '''
+        """
         if len(args) == 1:
             self.rect_grasp_array[2:4] = np.array(args[0], dtype=np.float64)
         elif len(args) == 2:
@@ -691,22 +640,20 @@ class RectGrasp():
 
     @property
     def center_point(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - tuple of x,y of the center point.
-        '''
+        """
         return (self.rect_grasp_array[0], self.rect_grasp_array[1])
 
     @center_point.setter
     def center_point(self, *args):
-        '''
-        **Input:**
+        """**Input:**
 
         - len(args) == 1: tuple of x, y
 
         - len(args) == 2: float of x, y
-        '''
+        """
         if len(args) == 1:
             self.rect_grasp_array[0:2] = np.array(args[0], dtype=np.float64)
         elif len(args) == 2:
@@ -714,32 +661,29 @@ class RectGrasp():
 
     @property
     def object_id(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - int of the object id that this grasp grasps
-        '''
+        """
         return int(self.rect_grasp_array[6])
 
     @object_id.setter
     def object_id(self, object_id):
-        '''
-        **input:**
+        """**input:**
 
         - float of the object_id.
-        '''
+        """
         self.rect_grasp_array[6] = object_id
 
     def to_opencv_image(self, opencv_rgb):
-        '''
-        **input:**
+        """**input:**
 
         - opencv_rgb: numpy array of opencv BGR format.
 
         **Output:**
 
         - numpy array of opencv RGB format that shows the rectangle grasp.
-        '''
+        """
         center_x, center_y, open_x, open_y, height, score, object_id = self.rect_grasp_array
         center = np.array([center_x, center_y])
         left = np.array([open_x, open_y])
@@ -761,11 +705,10 @@ class RectGrasp():
         return opencv_rgb
 
     def get_key_points(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - center, open_point, upper_point, each of them is a numpy array of shape (2,)
-        '''
+        """
         open_point = np.array(self.open_point)
         center = np.array(self.center_point)
         height = self.height
@@ -778,8 +721,7 @@ class RectGrasp():
         return center, open_point, upper_point
 
     def to_grasp(self, camera, depths, depth_method=center_depth):
-        '''
-        **Input:**
+        """**Input:**
 
         - camera: string of type of camera, 'kinect' or 'realsense'.
 
@@ -790,7 +732,7 @@ class RectGrasp():
         **Output:**
 
         - grasp: Grasp instance of None if the depth is not valid.
-        '''
+        """
         center, open_point, upper_point = self.get_key_points()
         depth_2d = depth_method(depths, center, open_point,
                                 upper_point) / 1000.0
@@ -822,11 +764,10 @@ class RectGrasp():
 class RectGraspGroup():
 
     def __init__(self, *args):
-        '''
-        **Input:**
+        """**Input:**
 
         - args can be (1) nothing (2) numpy array of rect_grasp_group_array (3) str of the numpy file.
-        '''
+        """
         if len(args) == 0:
             self.rect_grasp_group_array = np.zeros((0, RECT_GRASP_ARRAY_LEN),
                                                    dtype=np.float64)
@@ -841,11 +782,10 @@ class RectGraspGroup():
             raise ValueError('args must be nothing, numpy array or string.')
 
     def __len__(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - int of the length.
-        '''
+        """
         return len(self.rect_grasp_group_array)
 
     def __repr__(self):
@@ -865,8 +805,7 @@ class RectGraspGroup():
         return repr + '----------'
 
     def __getitem__(self, index):
-        '''
-        **Input:**
+        """**Input:**
 
         - index: int, slice, list or np.ndarray.
 
@@ -875,7 +814,7 @@ class RectGraspGroup():
         - if index is int, return Grasp instance.
 
         - if index is slice, np.ndarray or list, return RectGraspGroup instance.
-        '''
+        """
         if isinstance(index, int):
             return RectGrasp(self.rect_grasp_group_array[index])
         elif isinstance(index, slice) or isinstance(index, list) or isinstance(
@@ -890,11 +829,10 @@ class RectGraspGroup():
                 format(type(index)))
 
     def add(self, rect_grasp):
-        '''
-        **Input:**
+        """**Input:**
 
         - rect_grasp: RectGrasp instance
-        '''
+        """
         self.rect_grasp_group_array = np.concatenate(
             (self.rect_grasp_group_array,
              rect_grasp.rect_grasp_array.reshape((-1, RECT_GRASP_ARRAY_LEN))))
@@ -902,129 +840,115 @@ class RectGraspGroup():
 
     @property
     def scores(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - numpy array of the scores.
-        '''
+        """
         return self.rect_grasp_group_array[:, 5]
 
     @scores.setter
     def scores(self, scores):
-        '''
-        **Input:**
+        """**Input:**
 
         - scores: numpy array of shape (-1, ) of the scores.
-        '''
+        """
         assert scores.size == len(self)
         self.rect_grasp_group_array[:, 5] = copy.deepcopy(scores)
 
     @property
     def heights(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - numpy array of the heights.
-        '''
+        """
         return self.rect_grasp_group_array[:, 4]
 
     @heights.setter
     def heights(self, heights):
-        '''
-        **Input:**
+        """**Input:**
 
         - heights: numpy array of shape (-1, ) of the heights.
-        '''
+        """
         assert heights.size == len(self)
         self.rect_grasp_group_array[:, 4] = copy.deepcopy(heights)
 
     @property
     def open_points(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - numpy array the open points of shape (-1, 2).
-        '''
+        """
         return self.rect_grasp_group_array[:, 2:4]
 
     @open_points.setter
     def open_points(self, open_points):
-        '''
-        **Input:**
+        """**Input:**
 
         - open_points: numpy array of shape (-1, 2) of the open_points.
-        '''
+        """
         assert open_points.shape == (len(self), 2)
         self.rect_grasp_group_array[:, 2:4] = copy.deepcopy(open_points)
 
     @property
     def center_points(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - numpy array the center points of shape (-1, 2).
-        '''
+        """
         return self.rect_grasp_group_array[:, 0:2]
 
     @center_points.setter
     def center_points(self, center_points):
-        '''
-        **Input:**
+        """**Input:**
 
         - center_points: numpy array of shape (-1, 2) of the center_points.
-        '''
+        """
         assert center_points.shape == (len(self), 2)
         self.rect_grasp_group_array[:, 0:2] = copy.deepcopy(center_points)
 
     @property
     def object_ids(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - numpy array of the object ids that this grasp grasps.
-        '''
+        """
         return np.round(self.rect_grasp_group_array[:, 6]).astype(np.int32)
 
     @object_ids.setter
     def object_ids(self, object_ids):
-        '''
-        **Input:**
+        """**Input:**
 
         - heiobject_idsghts: numpy array of shape (-1, ) of the object_ids.
-        '''
+        """
         assert object_ids.size == len(self)
         self.rect_grasp_group_array[:, 6] = copy.deepcopy(object_ids)
 
     def remove(self, index):
-        '''
-        **Input:**
+        """**Input:**
 
         - index: list of the index of rect_grasp
-        '''
+        """
         self.rect_grasp_group_array = np.delete(self.rect_grasp_group_array,
                                                 index,
                                                 axis=0)
 
     def from_npy(self, npy_file_path):
-        '''
-        **Input:**
+        """**Input:**
 
         - npy_file_path: string of the file path.
-        '''
+        """
         self.rect_grasp_group_array = np.load(npy_file_path)
         return self
 
     def save_npy(self, npy_file_path):
-        '''
-        **Input:**
+        """**Input:**
 
         - npy_file_path: string of the file path.
-        '''
+        """
         np.save(npy_file_path, self.rect_grasp_group_array)
 
     def to_opencv_image(self, opencv_rgb, numGrasp=0):
-        '''
-        **input:**
+        """**input:**
 
         - opencv_rgb: numpy array of opencv BGR format.
 
@@ -1033,7 +957,7 @@ class RectGraspGroup():
         **Output:**
 
         - numpy array of opencv RGB format that shows the rectangle grasps.
-        '''
+        """
         img = copy.deepcopy(opencv_rgb)
         if numGrasp == 0:
             numGrasp = self.__len__()
@@ -1062,11 +986,10 @@ class RectGraspGroup():
         return img
 
     def batch_get_key_points(self):
-        '''
-        **Output:**
+        """**Output:**
 
         - center, open_point, upper_point, each of them is a numpy array of shape (2,)
-        '''
+        """
         open_points = self.open_points  # (-1, 2)
         centers = self.center_points  # (-1, 2)
         heights = (self.heights).reshape((-1, 1))  # (-1, )
@@ -1084,8 +1007,7 @@ class RectGraspGroup():
         return centers, open_points, upper_points
 
     def to_grasp_group(self, camera, depths, depth_method=batch_center_depth):
-        '''
-        **Input:**
+        """**Input:**
 
         - camera: string of type of camera, 'kinect' or 'realsense'.
 
@@ -1098,7 +1020,7 @@ class RectGraspGroup():
         - grasp_group: GraspGroup instance or None.
 
         .. note:: The number may not be the same to the input as some depth may be invalid.
-        '''
+        """
         centers, open_points, upper_points = self.batch_get_key_points()
         # print(f'centers:{centers}\nopen points:{open_points}\nupper points:{upper_points}')
         depths_2d = depth_method(depths, centers, open_points,
@@ -1146,15 +1068,14 @@ class RectGraspGroup():
         return grasp_group
 
     def sort_by_score(self, reverse=False):
-        '''
-        **Input:**
+        """**Input:**
 
         - reverse: bool of order, if False, from high to low, if True, from low to high.
 
         **Output:**
 
         - no output but sort the grasp group.
-        '''
+        """
         score = self.rect_grasp_group_array[:, 5]
         index = np.argsort(score)
         if not reverse:
@@ -1163,15 +1084,14 @@ class RectGraspGroup():
         return self
 
     def random_sample(self, numGrasp=20):
-        '''
-        **Input:**
+        """**Input:**
 
         - numGrasp: int of the number of sampled grasps.
 
         **Output:**
 
         - RectGraspGroup instance of sample grasps.
-        '''
+        """
         if numGrasp > self.__len__():
             raise ValueError(
                 'Number of sampled grasp should be no more than the total number of grasps in the group'

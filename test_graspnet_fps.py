@@ -8,8 +8,6 @@ import cupoch
 import numpy as np
 import open3d as o3d
 import torch
-from models.localgraspnet import PointMultiGraspNet
-from models.losses import compute_multicls_loss
 from PIL import Image
 from pytorch3d.ops import ball_query, knn_points, sample_farthest_points
 from pytorch3d.ops.utils import masked_gather
@@ -27,6 +25,8 @@ from dataset.grasp import GraspGroup as OurGraspGroup
 from dataset.graspnet_dataset import GraspnetPointDataset
 from dataset.utils import square_distance
 from heuristic_search import get_center_fps, get_scene_points
+from models.localgraspnet import PointMultiGraspNet
+from models.losses import compute_multicls_loss
 from train_utils import *
 
 parser = argparse.ArgumentParser()

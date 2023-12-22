@@ -6,9 +6,6 @@ from time import time
 import numpy as np
 import torch
 import torch.nn.functional as F
-from models.anchornet import AnchorGraspNet
-from models.localgraspnet import (PatchMultiGraspNet, PointMLDecoderGraspNet,
-                                  PointMultiGraspNet)
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
@@ -23,6 +20,9 @@ from dataset.grasp import GraspGroup as OurGraspGroup
 from dataset.graspnet_dataset import GraspnetPointDataset
 from dataset.pc_dataset_tools import (center2dtopc, data_process,
                                       get_local_patches)
+from models.anchornet import AnchorGraspNet
+from models.localgraspnet import (PatchMultiGraspNet, PointMLDecoderGraspNet,
+                                  PointMultiGraspNet)
 from train_utils import *
 
 parser = argparse.ArgumentParser()

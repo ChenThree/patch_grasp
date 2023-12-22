@@ -25,15 +25,14 @@ class CameraInfo():
 
 
 def get_camera_intrinsic(camera):
-    '''
-    **Input:**
+    """**Input:**
 
     - camera: string of type of camera, "realsense" or "kinect".
 
     **Output:**
 
     - numpy array of shape (3, 3) of the camera intrinsic matrix.
-    '''
+    """
     param = o3d.camera.PinholeCameraParameters()
     if camera == 'kinect':
         param.intrinsic.set_intrinsics(1280, 720, 631.55, 631.21, 638.43,
@@ -651,8 +650,7 @@ def get_obj_pose_list(camera_pose, pose_vectors):
 
 
 def batch_rgbdxyz_2_rgbxy_depth(points, camera):
-    '''
-    **Input:**
+    """**Input:**
 
     - points: np.array(-1,3) of the points in camera frame
 
@@ -663,7 +661,7 @@ def batch_rgbdxyz_2_rgbxy_depth(points, camera):
     - coords: float of xy in pixel frame [-1, 2]
 
     - depths: float of the depths of pixel frame [-1]
-    '''
+    """
     intrinsics = get_camera_intrinsic(camera)
     fx, fy = intrinsics[0, 0], intrinsics[1, 1]
     cx, cy = intrinsics[0, 2], intrinsics[1, 2]
@@ -682,8 +680,7 @@ def batch_rgbdxyz_2_rgbxy_depth(points, camera):
 
 
 def get_batch_key_points(centers, Rs, widths):
-    '''
-    **Input:**
+    """**Input:**
 
     - centers: np.array(-1,3) of the translation
 
@@ -694,7 +691,7 @@ def get_batch_key_points(centers, Rs, widths):
     **Output:**
 
     - key_points: np.array(-1,4,3) of the key point of the grasp
-    '''
+    """
     import numpy as np
     depth_base = 0.02
     height = 0.02
@@ -709,8 +706,7 @@ def get_batch_key_points(centers, Rs, widths):
 
 
 def batch_key_points_2_tuple(key_points, scores, object_ids, camera):
-    '''
-    **Input:**
+    """**Input:**
 
     - key_points: np.array(-1,4,3) of grasp key points, definition is shown in key_points.png
 
@@ -721,7 +717,7 @@ def batch_key_points_2_tuple(key_points, scores, object_ids, camera):
     **Output:**
 
     - np.array([center_x,center_y,open_x,open_y,height])
-    '''
+    """
     import numpy as np
     centers, _ = batch_rgbdxyz_2_rgbxy_depth(key_points[:, 0, :], camera)
     opens, _ = batch_rgbdxyz_2_rgbxy_depth(key_points[:, 1, :], camera)
@@ -737,8 +733,7 @@ def batch_key_points_2_tuple(key_points, scores, object_ids, camera):
 
 
 def framexy_depth_2_xyz(pixel_x, pixel_y, depth, camera):
-    '''
-    **Input:**
+    """**Input:**
 
     - pixel_x: int of the pixel x coordinate.
 
@@ -751,7 +746,7 @@ def framexy_depth_2_xyz(pixel_x, pixel_y, depth, camera):
     **Output:**
 
     - x, y, z: float of x, y and z coordinates in camera frame. The unit is millimeter.
-    '''
+    """
     intrinsics = get_camera_intrinsic(camera)
     fx, fy = intrinsics[0, 0], intrinsics[1, 1]
     cx, cy = intrinsics[0, 2], intrinsics[1, 2]
@@ -762,8 +757,7 @@ def framexy_depth_2_xyz(pixel_x, pixel_y, depth, camera):
 
 
 def batch_framexy_depth_2_xyz(pixel_x, pixel_y, depth, camera):
-    '''
-    **Input:**
+    """**Input:**
 
     - pixel_x: numpy array of int of the pixel x coordinate. shape: (-1,)
 
@@ -776,7 +770,7 @@ def batch_framexy_depth_2_xyz(pixel_x, pixel_y, depth, camera):
     **Output:**
 
     x, y, z: numpy array of float of x, y and z coordinates in camera frame. The unit is millimeter.
-    '''
+    """
     intrinsics = get_camera_intrinsic(camera)
     fx, fy = intrinsics[0, 0], intrinsics[1, 1]
     cx, cy = intrinsics[0, 2], intrinsics[1, 2]
@@ -787,8 +781,7 @@ def batch_framexy_depth_2_xyz(pixel_x, pixel_y, depth, camera):
 
 
 def center_depth(depths, center, open_point, upper_point):
-    '''
-    **Input:**
+    """**Input:**
 
     - depths: numpy array of the depths.
 
@@ -801,13 +794,12 @@ def center_depth(depths, center, open_point, upper_point):
     **Output:**
 
     - depth: float of the grasp depth.
-    '''
+    """
     return depths[int(round(center[1])), int(round(center[0]))]
 
 
 def batch_center_depth(depths, centers, open_points, upper_points):
-    '''
-    **Input:**
+    """**Input:**
 
     - depths: numpy array of the depths.
 
@@ -820,15 +812,14 @@ def batch_center_depth(depths, centers, open_points, upper_points):
     **Output:**
 
     - depths: numpy array of the grasp depth of shape (-1).
-    '''
+    """
     x = np.round(centers[:, 0]).astype(np.int32)
     y = np.round(centers[:, 1]).astype(np.int32)
     return depths[y, x]
 
 
 def key_point_2_rotation(center_xyz, open_point_xyz, upper_point_xyz):
-    '''
-    **Input:**
+    """**Input:**
 
     - center_xyz: numpy array of the center point.
 
@@ -839,7 +830,7 @@ def key_point_2_rotation(center_xyz, open_point_xyz, upper_point_xyz):
     **Output:**
 
     - rotation: numpy array of the rotation matrix.
-    '''
+    """
     open_point_vector = open_point_xyz - center_xyz
     upper_point_vector = upper_point_xyz - center_xyz
     unit_open_point_vector = open_point_vector / np.linalg.norm(
@@ -853,8 +844,7 @@ def key_point_2_rotation(center_xyz, open_point_xyz, upper_point_xyz):
 
 
 def batch_key_point_2_rotation(centers_xyz, open_points_xyz, upper_points_xyz):
-    '''
-    **Input:**
+    """**Input:**
 
     - centers_xyz: numpy array of the center points of shape (-1, 3).
 
@@ -865,7 +855,7 @@ def batch_key_point_2_rotation(centers_xyz, open_points_xyz, upper_points_xyz):
     **Output:**
 
     - rotations: numpy array of the rotation matrix of shape (-1, 3, 3).
-    '''
+    """
     # print('open_points_xyz:{}'.format(open_points_xyz))
     # print('upper_points_xyz:{}'.format(upper_points_xyz))
     open_points_vector = open_points_xyz - centers_xyz  # (-1, 3)

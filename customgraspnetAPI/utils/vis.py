@@ -238,8 +238,7 @@ def vis6D(dataset_root,
           save_folder='save_fig',
           show=False,
           per_obj=False):
-    '''
-    **Input:**
+    """**Input:**
 
     - dataset_root: str, graspnet dataset root
 
@@ -256,7 +255,7 @@ def vis6D(dataset_root,
     - show: bool, show visualization in open3d window if set to True
 
     - per_obj: bool, show pose of each object
-    '''
+    """
     model_list, obj_list, pose_list = generate_scene_model(dataset_root,
                                                            scene_name,
                                                            anno_idx,

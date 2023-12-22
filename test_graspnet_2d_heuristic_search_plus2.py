@@ -9,7 +9,6 @@ import numpy as np
 import open3d as o3d
 import torch
 import torch.nn.functional as nnf
-from models.localgraspnet import PointMultiGraspNet
 from scipy.ndimage import gaussian_filter
 from torch.utils.data import DataLoader
 from tqdm import tqdm
@@ -28,6 +27,7 @@ from dataset.graspnet_dataset import GraspnetPointDataset, PartGraspDataset
 from dataset.pc_dataset_tools import data_process, select_2d_center
 from heuristic_search import (get_init_2d_center, get_refined_2d_center,
                               refined_center_nms)
+from models.localgraspnet import PointMultiGraspNet
 from train_utils import *
 
 parser = argparse.ArgumentParser()

@@ -117,8 +117,8 @@ def faster_detect_2d(loc_map, local_max, anchor_clss, grid_points, theta_offset,
                     np.sum(np.square(centers - local_max[i]), axis=1))
                 angle_dis = np.abs(thetas - theta)
                 angle_dis = np.minimum(np.pi - angle_dis, angle_dis)
-                mask = np.logical_and(center_dis < grasp_nms,
-                                      angle_dis < np.pi / 6)
+                mask = np.logical_and(center_dis < grasp_nms, angle_dis
+                                      < np.pi / 6)
                 isnew = (not mask.any())
             if isnew:
                 centers = np.vstack((centers, np.expand_dims(local_max[i], 0)))

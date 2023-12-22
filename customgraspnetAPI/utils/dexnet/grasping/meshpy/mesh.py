@@ -137,10 +137,8 @@ class Mesh3D(object):
     # =============================================
     @property
     def vertices(self):
-        """:obj:`numpy.ndarray` of float : A #verts by 3 array,
-        where each row contains an ordered
-        [x,y,z] set that describes one vertex.
-        """
+        """:obj:`numpy.ndarray` of float : A #verts by 3 array, where each row
+        contains an ordered [x,y,z] set that describes one vertex."""
         return self.vertices_
 
     @vertices.setter
@@ -155,10 +153,9 @@ class Mesh3D(object):
 
     @property
     def triangles(self):
-        """:obj:`numpy.ndarray` of int : A #tris by 3 array,
-        where each row contains indices of vertices in
-        the `vertices` array that are part of the triangle.
-        """
+        """:obj:`numpy.ndarray` of int : A #tris by 3 array, where each row
+        contains indices of vertices in the `vertices` array that are part of
+        the triangle."""
         return self.triangles_
 
     @triangles.setter
@@ -171,8 +168,9 @@ class Mesh3D(object):
     @property
     def normals(self):
         """:obj:`numpy.ndarray` of float :
-        A #normals by 3 array, where each row contains a normalized
-        vector. This list should contain one norm per vertex.
+
+        A #normals by 3 array, where each row contains a normalized vector. This list should contain one norm per
+        vertex.
         """
         return self.normals_
 
@@ -195,6 +193,7 @@ class Mesh3D(object):
     @property
     def center_of_mass(self):
         """:obj:`numpy.ndarray` of float :
+
         The 3D location of the mesh's center of mass.
         """
         return self.center_of_mass_
@@ -206,14 +205,16 @@ class Mesh3D(object):
 
     @property
     def num_vertices(self):
-        """ :obj:`int`:
+        """:obj:`int`:
+
         The number of total vertices
         """
         return self.vertices.shape[0]
 
     @property
     def num_triangles(self):
-        """ :obj:`int`:
+        """:obj:`int`:
+
         The number of total triangles
         """
         return self.triangles.shape[0]
@@ -232,6 +233,7 @@ class Mesh3D(object):
     @property
     def inertia(self):
         """:obj:`numpy.ndarray` of float :
+
         The 3x3 inertial matrix of the mesh (read-only).
         """
         if self.inertia_ is None:
@@ -241,14 +243,15 @@ class Mesh3D(object):
     @property
     def bb_center(self):
         """:obj:`numpy.ndarray` of float :
-        The 3D location of the center of the mesh's minimal bounding box
-        (read-only).
+
+        The 3D location of the center of the mesh's minimal bounding box (read-only).
         """
         return self.bb_center_
 
     @property
     def centroid(self):
         """:obj:`numpy.ndarray` of float :
+
         The 3D location of the mesh's vertex mean (read-only).
         """
         return self.centroid_
@@ -518,8 +521,7 @@ class Mesh3D(object):
     def center_vertices_avg(self):
         """Center the mesh's vertices at the centroid.
 
-        This shifts the mesh without rotating it so that the centroid (mean) of
-        all vertices is at the origin.
+        This shifts the mesh without rotating it so that the centroid (mean) of all vertices is at the origin.
         """
         centroid = np.mean(self.vertices_, axis=0)
         self.vertices = self.vertices_ - centroid
@@ -527,8 +529,7 @@ class Mesh3D(object):
     def center_vertices_bb(self):
         """Center the mesh's vertices at the center of its bounding box.
 
-        This shifts the mesh without rotating it so that the center of its
-        bounding box is at the origin.
+        This shifts the mesh without rotating it so that the center of its bounding box is at the origin.
         """
         min_vertex = self.min_coords()
         max_vertex = self.max_coords()
@@ -538,8 +539,7 @@ class Mesh3D(object):
     def center_vertices(self):
         """Center the mesh's vertices on the mesh center of mass.
 
-        This shifts the mesh without rotating it so that the center of its
-        bounding box is at the origin.
+        This shifts the mesh without rotating it so that the center of its bounding box is at the origin.
         """
         self.vertices = self.vertices_ - self.center_of_mass_
         self.trimesh_ = None  # flag re-comp of trimesh
@@ -547,10 +547,9 @@ class Mesh3D(object):
     def normalize_vertices(self):
         """Normalize the mesh's orientation along its principal axes.
 
-        Transforms the vertices and normals of the mesh such that the origin of
-        the resulting mesh's coordinate frame is at the center of the bounding
-        box and the principal axes (as determined from PCA) are aligned with
-        the vertical Z, Y, and X axes in that order.
+        Transforms the vertices and normals of the mesh such that the origin of the resulting mesh's coordinate frame
+        is at the center of the bounding box and the principal axes (as determined from PCA) are aligned with the
+        vertical Z, Y, and X axes in that order.
         """
 
         self.center_vertices_bb()
@@ -1322,16 +1321,11 @@ class Mesh3D(object):
             3-ndarray of floats that contains the coordinates
             of the center of mass.
         """
-        """
-        total_volume = 0
-        weighted_point_sum = np.zeros([1, 3])
-        for tri in self.triangles_:
-            volume = self._signed_volume_of_tri(tri)
-            center = self._center_of_tri(tri)
-            weighted_point_sum = weighted_point_sum + volume * center
-            total_volume = total_volume + volume
-        center_of_mass = weighted_point_sum / total_volume
-        return center_of_mass[0]
+        """total_volume = 0 weighted_point_sum = np.zeros([1, 3]) for tri in
+        self.triangles_: volume = self._signed_volume_of_tri(tri)
+
+        center = self._center_of_tri(tri)     weighted_point_sum = weighted_point_sum + volume * center total_volume =
+        total_volume + volume center_of_mass = weighted_point_sum / total_volume return center_of_mass[0]
         """
         return self.trimesh.center_mass
 

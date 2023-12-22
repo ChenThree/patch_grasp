@@ -19,8 +19,9 @@ PURPOSE. THE SOFTWARE AND ACCOMPANYING DOCUMENTATION, IF ANY, PROVIDED
 HEREUNDER IS PROVIDED "AS IS". REGENTS HAS NO OBLIGATION TO PROVIDE
 MAINTENANCE, SUPPORT, UPDATES, ENHANCEMENTS, OR MODIFICATIONS.
 """
-"""
-Contact class that encapsulates friction cone and surface window computation.
+"""Contact class that encapsulates friction cone and surface window
+computation.
+
 Authors: Brian Hou and Jeff Mahler
 """
 
@@ -366,6 +367,7 @@ class Contact3D(Contact):
                                            num_radial_steps=5,
                                            debug_objs=None):
         """Compute the projection window onto the basis defined by u1 and u2.
+
         Params:
             u1, u2 - orthogonal numpy 3 arrays
 

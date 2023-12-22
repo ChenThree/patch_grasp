@@ -19,8 +19,8 @@ PURPOSE. THE SOFTWARE AND ACCOMPANYING DOCUMENTATION, IF ANY, PROVIDED
 HEREUNDER IS PROVIDED "AS IS". REGENTS HAS NO OBLIGATION TO PROVIDE
 MAINTENANCE, SUPPORT, UPDATES, ENHANCEMENTS, OR MODIFICATIONS.
 """
-"""
-Configurations for grasp quality computation.
+"""Configurations for grasp quality computation.
+
 Author: Jeff Mahler
 """
 import copy

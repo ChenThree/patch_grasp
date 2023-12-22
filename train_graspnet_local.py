@@ -10,11 +10,6 @@ import torch.nn.functional as F
 import torch.optim as optim
 import torch.utils.data
 from matplotlib import pyplot as plt
-from models.anchornet import AnchorGraspNet
-from models.localgraspnet import (PatchMultiGraspNet, PointMLDecoderGraspNet,
-                                  PointMultiGraspNet)
-from models.losses import compute_multicls_loss, compute_theta_width_loss
-from models.utils import BNMomentumScheduler
 from PIL import Image
 from thop import clever_format, profile
 from tqdm import tqdm
@@ -29,6 +24,11 @@ from dataset.graspnet_dataset import GraspnetPointDataset, PartGraspDataset
 from dataset.pc_dataset_tools import (data_process, get_center_group_label,
                                       get_ori_grasp_label, process_local_data)
 from dataset.utils import shift_anchors
+from models.anchornet import AnchorGraspNet
+from models.localgraspnet import (PatchMultiGraspNet, PointMLDecoderGraspNet,
+                                  PointMultiGraspNet)
+from models.losses import compute_multicls_loss, compute_theta_width_loss
+from models.utils import BNMomentumScheduler
 from train_utils import *
 
 dis_criterion = 0.05
@@ -431,9 +431,9 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
     :param net: Network
     :param train_data: Training Dataset
     :param optimizer: Optimizer
-    :param batches_per_epoch:  Data batches to train on
-    :param vis:  Visualise training progress
-    :return:  Average Losses for Epoch
+    :param batches_per_epoch: Data batches to train on
+    :param vis: Visualise training progress
+    :return: Average Losses for Epoch
     """
     results = {
         'loss': 0,

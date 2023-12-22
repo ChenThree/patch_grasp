@@ -10,7 +10,6 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torch.utils.data
 from matplotlib import pyplot as plt
-from models.anchornet import AnchorGraspNet
 from numba import njit
 from PIL import Image
 from scipy.ndimage import gaussian_filter
@@ -23,6 +22,7 @@ from dataset.grasp import RectGraspGroup
 from dataset.graspnet_dataset import GraspnetPointDataset
 from dataset.pc_dataset_tools import (center2dtopc, data_process,
                                       get_center_group_label, get_local_patches)
+from models.anchornet import AnchorGraspNetx
 from train_utils import *
 
 use_objmask = False

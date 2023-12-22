@@ -30,14 +30,14 @@ def get_scene_name(num):
 
 
 def create_table_points(lx, ly, lz, dx=0, dy=0, dz=0, grid_size=0.01):
-    '''
-    **Input:**
+    """**Input:**
+
     - lx:
     - ly:
     - lz:
     **Output:**
     - numpy array of the points with shape (-1, 3).
-    '''
+    """
     xmap = np.linspace(0, lx, int(lx / grid_size))
     ymap = np.linspace(0, ly, int(ly / grid_size))
     zmap = np.linspace(0, lz, int(lz / grid_size))
@@ -71,14 +71,13 @@ def parse_posevector(posevector):
 
 
 def load_dexnet_model(data_path):
-    '''
-    **Input:**
+    """**Input:**
 
     - data_path: path to load .obj & .sdf files
 
     **Output:**
     - obj: dexnet model
-    '''
+    """
     of = ObjFile('{}.obj'.format(data_path))
     sf = SdfFile('{}.sdf'.format(data_path))
     mesh = of.read()
@@ -88,8 +87,7 @@ def load_dexnet_model(data_path):
 
 
 def transform_points(points, trans):
-    '''
-    **Input:**
+    """**Input:**
 
     - points: (N, 3)
 
@@ -97,7 +95,7 @@ def transform_points(points, trans):
 
     **Output:**
     - points_trans: (N, 3)
-    '''
+    """
     ones = np.ones([points.shape[0], 1], dtype=points.dtype)
     points_ = np.concatenate([points, ones], axis=-1)
     points_ = np.matmul(trans, points_.T).T
@@ -122,8 +120,7 @@ def compute_point_distance(A, B):
 
 
 def compute_closest_points(A, B):
-    '''
-    **Input:**
+    """**Input:**
 
     - A: (N, 3)
 
@@ -132,22 +129,21 @@ def compute_closest_points(A, B):
     **Output:**
 
     - indices: (N,) closest point index in B for each point in A
-    '''
+    """
     dists = compute_point_distance(A, B)
     indices = np.argmin(dists, axis=-1)
     return indices
 
 
 def voxel_sample_points(points, voxel_size=0.008):
-    '''
-    **Input:**
+    """**Input:**
 
     - points: (N, 3)
 
     **Output:**
 
     - points: (n, 3)
-    '''
+    """
     cloud = o3d.geometry.PointCloud()
     cloud.points = o3d.utility.Vector3dVector(points)
     cloud = cloud.voxel_down_sample(voxel_size)
@@ -156,8 +152,7 @@ def voxel_sample_points(points, voxel_size=0.008):
 
 
 def topk_grasps(grasps, k=10):
-    '''
-    **Input:**
+    """**Input:**
 
     - grasps: (N, 17)
 
@@ -166,7 +161,7 @@ def topk_grasps(grasps, k=10):
     **Output:**
 
     - topk_grasps: (k, 17)
-    '''
+    """
     assert (k > 0)
     grasp_confidence = grasps[:, 0]
     indices = np.argsort(-grasp_confidence)
@@ -202,8 +197,7 @@ def collision_detection(grasp_list,
                         outlier=0.05,
                         empty_thresh=10,
                         return_dexgrasps=False):
-    '''
-    **Input:**
+    """**Input:**
 
     - grasp_list: [(k1, 17), (k2, 17), ..., (kn, 17)] in camera coordinate
 
@@ -228,7 +222,7 @@ def collision_detection(grasp_list,
     - empty_mask_list: [(k1,), (k2,), ..., (kn,)]
 
     - dexgrasp_list: [[ParallelJawPtGrasp3D,],] in object coordinate
-    '''
+    """
     height = 0.02
     depth_base = 0.02
     finger_width = 0.01
@@ -276,11 +270,11 @@ def collision_detection(grasp_list,
                  (target[:, :, 2] < height / 2))
         mask2 = ((target[:, :, 0] > -depth_base) &
                  (target[:, :, 0] < grasp_depths[:, np.newaxis]))
-        mask3 = (target[:, :, 1] >
-                 -(grasp_widths[:, np.newaxis] / 2 + finger_width))
+        mask3 = (target[:, :, 1]
+                 > -(grasp_widths[:, np.newaxis] / 2 + finger_width))
         mask4 = (target[:, :, 1] < -grasp_widths[:, np.newaxis] / 2)
-        mask5 = (target[:, :, 1] <
-                 (grasp_widths[:, np.newaxis] / 2 + finger_width))
+        mask5 = (target[:, :, 1]
+                 < (grasp_widths[:, np.newaxis] / 2 + finger_width))
         mask6 = (target[:, :, 1] > grasp_widths[:, np.newaxis] / 2)
         mask7 = ((target[:, :, 0] > -(depth_base + finger_width)) &
                  (target[:, :, 0] < -depth_base))
@@ -337,8 +331,7 @@ def eval_grasp(grasp_group,
                table=None,
                voxel_size=0.008,
                TOP_K=50):
-    '''
-    **Input:**
+    """**Input:**
 
     - grasp_group: GraspGroup instance for evaluation.
 
@@ -355,7 +348,7 @@ def eval_grasp(grasp_group,
     - voxel_size: float of the voxel size.
 
     - TOP_K: int of the number of top grasps to evaluate.
-    '''
+    """
     num_models = len(models)
     ## grasp nms
     grasp_group = grasp_group.nms(0.03, 30.0 / 180 * np.pi)

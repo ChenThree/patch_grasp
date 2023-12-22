@@ -139,7 +139,8 @@ class ParallelJawPtGrasp3D(PointGrasp):
 
     @property
     def center(self):
-        """ :obj:`numpy.ndarray` : 3-vector specifying the center of the jaws """
+        """:obj:`numpy.ndarray` : 3-vector specifying the center of the
+        jaws."""
         return self.center_
 
     @center.setter
@@ -148,7 +149,8 @@ class ParallelJawPtGrasp3D(PointGrasp):
 
     @property
     def axis(self):
-        """ :obj:`numpy.ndarray` : normalized 3-vector specifying the line between the jaws """
+        """:obj:`numpy.ndarray` : normalized 3-vector specifying the line
+        between the jaws."""
         return self.axis_
 
     @property
@@ -173,15 +175,16 @@ class ParallelJawPtGrasp3D(PointGrasp):
 
     @property
     def configuration(self):
-        """ :obj:`numpy.ndarray` : vector specifying the parameters of the grasp as follows
-        (grasp_center, grasp_axis, grasp_angle, grasp_width, jaw_width) """
+        """:obj:`numpy.ndarray` : vector specifying the parameters of the grasp
+        as follows (grasp_center, grasp_axis, grasp_angle, grasp_width,
+        jaw_width)"""
         return ParallelJawPtGrasp3D.configuration_from_params(
             self.center_, self.axis_, self.max_grasp_width_,
             self.approach_angle_, self.jaw_width_, self.min_grasp_width_)
 
     @property
     def frame(self):
-        """ :obj:`str` : name of grasp reference frame """
+        """:obj:`str` : name of grasp reference frame."""
         return self.frame_
 
     @property

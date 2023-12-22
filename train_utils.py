@@ -13,12 +13,12 @@ import torch.multiprocessing as mp
 import torch.nn as nn
 import torch.optim as optim
 from matplotlib import pyplot as plt
-from models.losses import compute_theta_width_loss
 from torchsummary import summary
 
 from customgraspnetAPI import Grasp, GraspGroup, GraspNetEval
 from dataset.collision_detector import ModelFreeCollisionDetector
 from dataset.evaluation import anchor_output_process
+from models.losses import compute_theta_width_loss
 
 eval_scale = np.linspace(0.2, 1, 5)
 

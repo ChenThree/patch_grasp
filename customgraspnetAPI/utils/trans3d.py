@@ -28,16 +28,16 @@ def get_mat(x, y, z, alpha, beta, gamma):
 
 
 def pos_quat_to_pose_4x4(pos, quat):
-    """pose = pos_quat_to_pose_4x4(pos, quat)
-	Convert pos and quat into pose, 4x4 format
+    """Pose = pos_quat_to_pose_4x4(pos, quat) Convert pos and quat into pose,
+    4x4 format.
 
-	Args:
-	    pos: length-3 position
-	    quat: length-4 quaternion
+    Args:
+        pos: length-3 position
+        quat: length-4 quaternion
 
-	Returns:
-	    pose: numpy array, 4x4
-	"""
+    Returns:
+        pose: numpy array, 4x4
+    """
     pose = np.zeros([4, 4])
     mat = quat2mat(quat)
     pose[0:3, 0:3] = mat[:, :]

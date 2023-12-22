@@ -616,8 +616,8 @@ class RectGraspGroup():
         self.object_ids = grasp_dict['object_ids'][mask]
         self.depths = grasp_dict['center_z_depths'][mask]
         # -pi / 2 ~ pi / 2, symmetry
-        theta_mask = np.logical_or(self.thetas > np.pi / 2,
-                                   self.thetas < -np.pi / 2)
+        theta_mask = np.logical_or(self.thetas > np.pi / 2, self.thetas
+                                   < -np.pi / 2)
         self.thetas[theta_mask] = (self.thetas[theta_mask] +
                                    np.pi / 2) % np.pi - np.pi / 2
         self.gammas[theta_mask] = -self.gammas[theta_mask]

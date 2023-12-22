@@ -74,7 +74,7 @@ def _isArrayLike(obj):
 class GraspNet():
 
     def __init__(self, root, camera='kinect', split='train'):
-        """graspnetAPI main class.
+        """GraspnetAPI main class.
 
         **input**:
 
@@ -254,15 +254,14 @@ class GraspNet():
         return not error_flag
 
     def getSceneIds(self, objIds=None):
-        '''
-        **Input:**
+        """**Input:**
 
         - objIds: int or list of int of the object ids.
 
         **Output:**
 
         - a list of int of the scene ids that contains **all** the objects.
-        '''
+        """
         if objIds is None:
             return self.sceneIds
         assert _isArrayLike(objIds) or isinstance(
@@ -281,15 +280,14 @@ class GraspNet():
         return sceneIds
 
     def getObjIds(self, sceneIds=None):
-        '''
-        **Input:**
+        """**Input:**
 
         - sceneIds: int or list of int of the scene ids.
 
         **Output:**
 
         - a list of int of the object ids in the given scenes.
-        '''
+        """
         # get object ids in the given scenes
         if sceneIds is None:
             return self.objIds
@@ -307,15 +305,14 @@ class GraspNet():
         return objIds
 
     def getDataIds(self, sceneIds=None):
-        '''
-        **Input:**
+        """**Input:**
 
         - sceneIds:int or list of int of the scenes ids.
 
         **Output:**
 
         - a list of int of the data ids. Data could be accessed by calling self.loadData(ids).
-        '''
+        """
         # get index for datapath that contains the given scenes
         if sceneIds is None:
             return list(range(len(self.sceneName)))
@@ -331,15 +328,14 @@ class GraspNet():
         return ids
 
     def loadGraspLabels(self, objIds=None):
-        '''
-        **Input:**
+        """**Input:**
 
         - objIds: int or list of int of the object ids.
 
         **Output:**
 
         - a dict of grasplabels of each object.
-        '''
+        """
         # load object-level grasp labels of the given obj ids
         objIds = self.objIds if objIds is None else objIds
         assert _isArrayLike(objIds) or isinstance(
@@ -359,8 +355,7 @@ class GraspNet():
         return graspLabels
 
     def loadObjModels(self, objIds=None):
-        '''
-        **Function:**
+        """**Function:**
 
         - load object 3D models of the given obj ids
 
@@ -371,7 +366,7 @@ class GraspNet():
         **Output:**
 
         - a list of open3d.geometry.PointCloud of the models
-        '''
+        """
         objIds = self.objIds if objIds is None else objIds
         assert _isArrayLike(objIds) or isinstance(
             objIds,
@@ -387,8 +382,7 @@ class GraspNet():
         return models
 
     def loadObjTrimesh(self, objIds=None):
-        '''
-        **Function:**
+        """**Function:**
 
         - load object 3D trimesh of the given obj ids
 
@@ -399,7 +393,7 @@ class GraspNet():
         **Output:**
 
         - a list of trimesh.Trimesh of the models
-        '''
+        """
         objIds = self.objIds if objIds is None else objIds
         assert _isArrayLike(objIds) or isinstance(
             objIds,
@@ -413,15 +407,14 @@ class GraspNet():
         return models
 
     def loadCollisionLabels(self, sceneIds=None):
-        '''
-        **Input:**
+        """**Input:**
 
         - sceneIds: int or list of int of the scene ids.
 
         **Output:**
 
         - dict of the collision labels.
-        '''
+        """
         sceneIds = self.sceneIds if sceneIds is None else sceneIds
         assert _isArrayLike(sceneIds) or isinstance(
             sceneIds, int
@@ -442,8 +435,7 @@ class GraspNet():
         return collisionLabels
 
     def loadRGB(self, sceneId, camera, annId):
-        '''
-        **Input:**
+        """**Input:**
 
         - sceneId: int of the scene index.
 
@@ -454,7 +446,7 @@ class GraspNet():
         **Output:**
 
         - numpy array of the rgb in RGB order.
-        '''
+        """
         return cv2.cvtColor(
             cv2.imread(
                 os.path.join(self.root, 'scenes', 'scene_%04d' % sceneId,
@@ -462,8 +454,7 @@ class GraspNet():
             cv2.COLOR_BGR2RGB)
 
     def loadBGR(self, sceneId, camera, annId):
-        '''
-        **Input:**
+        """**Input:**
 
         - sceneId: int of the scene index.
 
@@ -474,14 +465,13 @@ class GraspNet():
         **Output:**
 
         - numpy array of the rgb in BGR order.
-        '''
+        """
         return cv2.imread(
             os.path.join(self.root, 'scenes', 'scene_%04d' % sceneId, camera,
                          'rgb', '%04d.png' % annId))
 
     def loadDepth(self, sceneId, camera, annId):
-        '''
-        **Input:**
+        """**Input:**
 
         - sceneId: int of the scene index.
 
@@ -492,14 +482,13 @@ class GraspNet():
         **Output:**
 
         - numpy array of the depth with dtype = np.uint16
-        '''
+        """
         return cv2.imread(
             os.path.join(self.root, 'scenes', 'scene_%04d' % sceneId, camera,
                          'depth', '%04d.png' % annId), cv2.IMREAD_UNCHANGED)
 
     def loadMask(self, sceneId, camera, annId):
-        '''
-        **Input:**
+        """**Input:**
 
         - sceneId: int of the scene index.
 
@@ -510,14 +499,13 @@ class GraspNet():
         **Output:**
 
         - numpy array of the mask with dtype = np.uint16
-        '''
+        """
         return cv2.imread(
             os.path.join(self.root, 'scenes', 'scene_%04d' % sceneId, camera,
                          'label', '%04d.png' % annId), cv2.IMREAD_UNCHANGED)
 
     def loadWorkSpace(self, sceneId, camera, annId):
-        '''
-        **Input:**
+        """**Input:**
 
         - sceneId: int of the scene index.
 
@@ -528,7 +516,7 @@ class GraspNet():
         **Output:**
 
         - tuple of the bounding box coordinates (x1, y1, x2, y2).
-        '''
+        """
         mask = self.loadMask(sceneId, camera, annId)
         maskx = np.any(mask, axis=0)
         masky = np.any(mask, axis=1)
@@ -547,8 +535,7 @@ class GraspNet():
                             use_workspace=False,
                             use_mask=True,
                             use_inpainting=False):
-        '''
-        **Input:**
+        """**Input:**
 
         - sceneId: int of the scene index.
 
@@ -572,7 +559,7 @@ class GraspNet():
         - open3d.geometry.PointCloud instance of the scene point cloud.
 
         - or tuple of numpy array of point locations and colors.
-        '''
+        """
         colors = self.loadRGB(sceneId=sceneId, camera=camera,
                               annId=annId).astype(np.float32) / 255.0
         depths = self.loadDepth(sceneId=sceneId, camera=camera, annId=annId)
@@ -636,8 +623,7 @@ class GraspNet():
             raise ValueError('Format must be either "open3d" or "numpy".')
 
     def loadSceneModel(self, sceneId, camera='kinect', annId=0, align=False):
-        '''
-        **Input:**
+        """**Input:**
 
         - sceneId: int of the scene index.
 
@@ -650,7 +636,7 @@ class GraspNet():
         **Output:**
 
         - open3d.geometry.PointCloud list of the scene models.
-        '''
+        """
         if align:
             camera_poses = np.load(
                 os.path.join(self.root, 'scenes', 'scene_%04d' % sceneId,
@@ -695,8 +681,7 @@ class GraspNet():
                   collision_labels=None,
                   fric_coef_thresh=0.4,
                   vis_time=False):
-        '''
-        **Input:**
+        """**Input:**
 
         - sceneId: int of scene id.
 
@@ -721,7 +706,7 @@ class GraspNet():
         - If format == '6d', return a GraspGroup instance.
 
         - If format == 'rect', return a RectGraspGroup instance.
-        '''
+        """
         if vis_time == True:
             start = time.time()
         assert format == '6d' or format == 'rect', 'format must be "6d" or "rect"'
@@ -825,8 +810,7 @@ class GraspNet():
             return rect_grasps
 
     def loadData(self, ids=None, *extargs):
-        '''
-        **Input:**
+        """**Input:**
 
         - ids: int or list of int of the the data ids.
 
@@ -837,7 +821,7 @@ class GraspNet():
         - if ids is int, returns a tuple of data path
 
         - if ids is not specified or is a list, returns a tuple of data path lists
-        '''
+        """
         if ids is None:
             return (self.rgbPath, self.depthPath, self.segLabelPath,
                     self.metaPath, self.rectLabelPath, self.sceneName,
@@ -891,8 +875,7 @@ class GraspNet():
                      maxWidth=0.08,
                      saveFolder='save_fig',
                      show=False):
-        '''
-        **Input:**
+        """**Input:**
 
         - objIds: int of list of objects ids.
 
@@ -909,7 +892,7 @@ class GraspNet():
         **Output:**
 
         - No output but save the rendered image and maybe show it.
-        '''
+        """
         from .utils.vis import visObjGrasp
         objIds = objIds if _isArrayLike(objIds) else [objIds]
         if len(objIds) == 0:
@@ -935,8 +918,7 @@ class GraspNet():
                        numGrasp=20,
                        show_object=True,
                        coef_fric_thresh=0.1):
-        '''
-        **Input:**
+        """**Input:**
 
         - sceneId: int of the scene index.
 
@@ -949,7 +931,7 @@ class GraspNet():
         - numGrasp: int of the displayed grasp number, grasps will be randomly sampled.
 
         - coef_fric_thresh: float of the friction coefficient of grasps.
-        '''
+        """
         if format == '6d':
             geometries = []
             sceneGrasp = self.loadGrasp(sceneId=sceneId,
@@ -989,8 +971,7 @@ class GraspNet():
                    saveFolder='save_fig',
                    show=False,
                    perObj=False):
-        '''
-        **Input:**
+        """**Input:**
 
         - sceneIds: int or list of scene ids.
 
@@ -1003,7 +984,7 @@ class GraspNet():
         **Output:**
 
         - No output but to save the rendered image and maybe show the result.
-        '''
+        """
         from .utils.vis import vis6D
         sceneIds = sceneIds if _isArrayLike(sceneIds) else [sceneIds]
         if len(sceneIds) == 0:

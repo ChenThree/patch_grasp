@@ -1,8 +1,6 @@
 __author__ = 'Minghao Gou'
 __version__ = '1.0'
-"""
-define the pose class and functions associated with this class.
-"""
+"""Define the pose class and functions associated with this class."""
 
 import numpy as np
 from transforms3d.euler import euler2quat
@@ -33,24 +31,21 @@ class Pose:
             ) + '\nmat_4x4:' + self.mat_4x4.__repr__()
 
     def get_id(self):
-        """
-        **Output:**
+        """**Output:**
 
         - return the id of this object
         """
         return self.id
 
     def get_translation(self):
-        """
-        **Output:**
+        """**Output:**
 
         - Convert self.x, self.y, self.z into self.translation
         """
         return np.array([self.x, self.y, self.z])
 
     def get_quat(self):
-        """
-        **Output:**
+        """**Output:**
 
         - Convert self.alpha, self.beta, self.gamma into self.quat
         """
@@ -59,8 +54,7 @@ class Pose:
         return quat
 
     def get_mat_4x4(self):
-        """
-        **Output:**
+        """**Output:**
 
         - Convert self.x, self.y, self.z, self.alpha, self.beta and self.gamma into mat_4x4 pose
         """
@@ -70,8 +64,7 @@ class Pose:
 
 
 def pose_from_pose_vector(pose_vector):
-    """
-    **Input:**
+    """**Input:**
 
     - pose_vector: A list in the format of [id,x,y,z,alpha,beta,gamma]
 
@@ -89,8 +82,7 @@ def pose_from_pose_vector(pose_vector):
 
 
 def pose_list_from_pose_vector_list(pose_vector_list):
-    """
-    **Input:**
+    """**Input:**
 
     - Pose vector list defined in xmlhandler.py
 

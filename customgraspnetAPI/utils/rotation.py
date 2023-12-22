@@ -8,8 +8,7 @@ import numpy as np
 
 
 def rotation_matrix(alpha, beta, gamma):
-    '''
-    **Input:**
+    """**Input:**
 
     - alpha: float of alpha angle.
 
@@ -20,7 +19,7 @@ def rotation_matrix(alpha, beta, gamma):
     **Output:**
 
     - numpy array of shape (3, 3) of rotation matrix.
-    '''
+    """
     Rx = np.array([[1, 0, 0], [0, np.cos(alpha), -np.sin(alpha)],
                    [0, np.sin(alpha), np.cos(alpha)]])
     Ry = np.array([[np.cos(beta), 0, np.sin(beta)], [0, 1, 0],
@@ -32,8 +31,7 @@ def rotation_matrix(alpha, beta, gamma):
 
 
 def matrix_to_dexnet_params(matrix):
-    '''
-    **Input:**
+    """**Input:**
 
     - numpy array of shape (3, 3) of the rotation matrix.
 
@@ -42,7 +40,7 @@ def matrix_to_dexnet_params(matrix):
     - binormal: numpy array of shape (3,).
 
     - angle: float of the angle.
-    '''
+    """
     approach = matrix[:, 0]
     binormal = matrix[:, 1]
     axis_y = binormal
@@ -62,8 +60,7 @@ def matrix_to_dexnet_params(matrix):
 
 
 def viewpoint_params_to_matrix(towards, angle):
-    '''
-    **Input:**
+    """**Input:**
 
     - towards: numpy array towards vector with shape (3,).
 
@@ -72,7 +69,7 @@ def viewpoint_params_to_matrix(towards, angle):
     **Output:**
 
     - numpy array of the rotation matrix with shape (3, 3).
-    '''
+    """
     axis_x = towards
     axis_y = np.array([-axis_x[1], axis_x[0], 0])
     if np.linalg.norm(axis_y) == 0:
@@ -88,8 +85,7 @@ def viewpoint_params_to_matrix(towards, angle):
 
 
 def batch_viewpoint_params_to_matrix(batch_towards, batch_angle):
-    '''
-    **Input:**
+    """**Input:**
 
     - towards: numpy array towards vectors with shape (n, 3).
 
@@ -98,7 +94,7 @@ def batch_viewpoint_params_to_matrix(batch_towards, batch_angle):
     **Output:**
 
     - numpy array of the rotation matrix with shape (n, 3, 3).
-    '''
+    """
     axis_x = batch_towards
     ones = np.ones(axis_x.shape[0], dtype=axis_x.dtype)
     zeros = np.zeros(axis_x.shape[0], dtype=axis_x.dtype)
@@ -119,8 +115,7 @@ def batch_viewpoint_params_to_matrix(batch_towards, batch_angle):
 
 
 def dexnet_params_to_matrix(binormal, angle):
-    '''
-    **Input:**
+    """**Input:**
 
     - binormal: numpy array of shape (3,).
 
@@ -129,7 +124,7 @@ def dexnet_params_to_matrix(binormal, angle):
     **Output:**
 
     - numpy array of shape (3, 3) of the rotation matrix.
-    '''
+    """
     axis_y = binormal
     axis_x = np.array([axis_y[1], -axis_y[0], 0])
     if np.linalg.norm(axis_x) == 0:

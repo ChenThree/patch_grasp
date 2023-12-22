@@ -9,9 +9,6 @@ import cv2
 import numpy as np
 import open3d as o3d
 import torch
-from models.anchornet import AnchorGraspNet
-from models.localgraspnet import PointMultiGraspNet, PointMultiGraspNetNew
-from models.losses import compute_multicls_loss
 from PIL import Image
 from scipy.signal import medfilt2d
 from torch.utils.data import DataLoader
@@ -34,6 +31,9 @@ from dataset.graspnet_dataset import GraspnetPointDataset
 from dataset.pc_dataset_tools import (concat_feature_fusion, data_process,
                                       feature_fusion, get_center_group_label,
                                       get_ori_grasp_label)
+from models.anchornet import AnchorGraspNet
+from models.localgraspnet import PointMultiGraspNet, PointMultiGraspNetNew
+from models.losses import compute_multicls_loss
 from train_utils import *
 
 parser = argparse.ArgumentParser()

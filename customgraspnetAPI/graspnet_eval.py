@@ -31,7 +31,7 @@ class GraspNetEval(GraspNet):
         super(GraspNetEval, self).__init__(root, camera, split)
 
     def get_scene_models(self, scene_id, ann_id):
-        """return models in model coordinate."""
+        """Return models in model coordinate."""
         model_dir = os.path.join(self.root, 'models')
         # print('Scene {}, {}'.format(scene_id, camera))
         scene_reader = xmlReader(
@@ -61,8 +61,7 @@ class GraspNetEval(GraspNet):
         return model_list, dexmodel_list, obj_list
 
     def get_model_poses(self, scene_id, ann_id):
-        '''
-        **Input:**
+        """**Input:**
 
         - scene_id: int of the scen index.
 
@@ -77,7 +76,7 @@ class GraspNetEval(GraspNet):
         - camera_pose: 4x4 matrix of the camera pose relative to the first frame.
 
         - align mat: 4x4 matrix of camera relative to the table.
-        '''
+        """
         scene_dir = os.path.join(self.root, 'scenes')
         camera_poses_path = os.path.join(self.root, 'scenes',
                                          get_scene_name(scene_id), self.camera,
@@ -108,8 +107,7 @@ class GraspNetEval(GraspNet):
                    return_list=True,
                    vis=False,
                    max_width=0.1):
-        '''
-        **Input:**
+        """**Input:**
 
         - scene_id: int of the scene index.
 
@@ -126,7 +124,7 @@ class GraspNetEval(GraspNet):
         **Output:**
 
         - scene_accuracy: np.array of shape (256, 50, 6) of the accuracy tensor.
-        '''
+        """
         config = get_config()
         table = create_table_points(1.0,
                                     1.0,
@@ -262,8 +260,7 @@ class GraspNetEval(GraspNet):
             return scene_accuracy, grasp_list_list, score_list_list, collision_list_list
 
     def parallel_eval_scenes(self, scene_ids, dump_folder, proc=2):
-        '''
-        **Input:**
+        """**Input:**
 
         - scene_ids: list of int of scene index.
 
@@ -274,7 +271,7 @@ class GraspNetEval(GraspNet):
         **Output:**
 
         - scene_acc_list: list of the scene accuracy.
-        '''
+        """
         from multiprocessing import Pool
         p = Pool(processes=proc)
         res_list = []
@@ -310,8 +307,7 @@ class GraspNetEval(GraspNet):
         return res, ap, colli_grasp / total_grasp
 
     def eval_seen(self, dump_folder, proc=2):
-        '''
-        **Input:**
+        """**Input:**
 
         - dump_folder: string of the folder that saves the npy files.
 
@@ -322,7 +318,7 @@ class GraspNetEval(GraspNet):
         - res: numpy array of the detailed accuracy.
 
         - ap: float of the AP for seen split.
-        '''
+        """
         res = np.array(
             self.parallel_eval_scenes(scene_ids=list(range(100, 130)),
                                       dump_folder=dump_folder,
@@ -333,8 +329,7 @@ class GraspNetEval(GraspNet):
         return res, ap
 
     def eval_similar(self, dump_folder, proc=2):
-        '''
-        **Input:**
+        """**Input:**
 
         - dump_folder: string of the folder that saves the npy files.
 
@@ -345,7 +340,7 @@ class GraspNetEval(GraspNet):
         - res: numpy array of the detailed accuracy.
 
         - ap: float of the AP for similar split.
-        '''
+        """
         res = np.array(
             self.parallel_eval_scenes(scene_ids=list(range(130, 160)),
                                       dump_folder=dump_folder,
@@ -357,8 +352,7 @@ class GraspNetEval(GraspNet):
         return res, ap
 
     def eval_novel(self, dump_folder, proc=2):
-        '''
-        **Input:**
+        """**Input:**
 
         - dump_folder: string of the folder that saves the npy files.
 
@@ -369,7 +363,7 @@ class GraspNetEval(GraspNet):
         - res: numpy array of the detailed accuracy.
 
         - ap: float of the AP for novel split.
-        '''
+        """
         res = np.array(
             self.parallel_eval_scenes(scene_ids=list(range(160, 190)),
                                       dump_folder=dump_folder,
@@ -380,8 +374,7 @@ class GraspNetEval(GraspNet):
         return res, ap
 
     def eval_all(self, dump_folder, proc=2):
-        '''
-        **Input:**
+        """**Input:**
 
         - dump_folder: string of the folder that saves the npy files.
 
@@ -392,7 +385,7 @@ class GraspNetEval(GraspNet):
         - res: numpy array of the detailed accuracy.
 
         - ap: float of the AP for all split.
-        '''
+        """
         res = np.array(
             self.parallel_eval_scenes(scene_ids=list(range(100, 190)),
                                       dump_folder=dump_folder,

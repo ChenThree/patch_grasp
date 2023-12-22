@@ -54,15 +54,14 @@ def remove_invisible_grasp_points(cloud, grasp_points, th=0.01):
 
 
 def get_camera_intrinsic(camera):
-    '''
-    **Input:**
+    """**Input:**
 
     - camera: string of type of camera, "realsense" or "kinect".
 
     **Output:**
 
     - numpy array of shape (3, 3) of the camera intrinsic matrix.
-    '''
+    """
     param = o3d.camera.PinholeCameraParameters()
     if camera == 'kinect':
         param.intrinsic.set_intrinsics(1280, 720, 631.55, 631.21, 638.43,
@@ -75,8 +74,7 @@ def get_camera_intrinsic(camera):
 
 
 def batch_rgbdxyz_2_rgbxy_depth(points, camera):
-    '''
-    **Input:**
+    """**Input:**
 
     - points: np.array(-1,3) of the points in camera frame
 
@@ -87,7 +85,7 @@ def batch_rgbdxyz_2_rgbxy_depth(points, camera):
     - coords: float of xy in pixel frame [-1, 2]
 
     - depths: float of the depths of pixel frame [-1]
-    '''
+    """
     intrinsics = get_camera_intrinsic(camera)
     fx, fy = intrinsics[0, 0], intrinsics[1, 1]
     cx, cy = intrinsics[0, 2], intrinsics[1, 2]
@@ -106,8 +104,7 @@ def batch_rgbdxyz_2_rgbxy_depth(points, camera):
 
 
 def get_batch_key_points(centers, Rs, widths):
-    '''
-    **Input:**
+    """**Input:**
 
     - centers: np.array(-1,3) of the translation
 
@@ -118,7 +115,7 @@ def get_batch_key_points(centers, Rs, widths):
     **Output:**
 
     - key_points: np.array(-1,4,3) of the key point of the grasp
-    '''
+    """
     import numpy as np
     depth_base = 0.0
     height = 0.02
@@ -133,8 +130,7 @@ def get_batch_key_points(centers, Rs, widths):
 
 
 def batch_key_points_2_tuple(key_points, scores, object_ids, camera):
-    '''
-    **Input:**
+    """**Input:**
 
     - key_points: np.array(-1,4,3) of grasp key points, definition is shown in key_points.png
 
@@ -145,7 +141,7 @@ def batch_key_points_2_tuple(key_points, scores, object_ids, camera):
     **Output:**
 
     - np.array([center_x,center_y,open_x,open_y,height])
-    '''
+    """
     import numpy as np
     centers, _ = batch_rgbdxyz_2_rgbxy_depth(key_points[:, 0, :], camera)
     opens, _ = batch_rgbdxyz_2_rgbxy_depth(key_points[:, 1, :], camera)
@@ -161,8 +157,7 @@ def batch_key_points_2_tuple(key_points, scores, object_ids, camera):
 
 
 def batch_key_point_2_rotation(centers_xyz, open_points_xyz, upper_points_xyz):
-    '''
-    **Input:**
+    """**Input:**
 
     - centers_xyz: numpy array of the center points of shape (-1, 3).
 
@@ -173,7 +168,7 @@ def batch_key_point_2_rotation(centers_xyz, open_points_xyz, upper_points_xyz):
     **Output:**
 
     - rotations: numpy array of the rotation matrix of shape (-1, 3, 3).
-    '''
+    """
     # print('open_points_xyz:{}'.format(open_points_xyz))
     # print('upper_points_xyz:{}'.format(upper_points_xyz))
     open_points_vector = open_points_xyz - centers_xyz  # (-1, 3)
@@ -195,15 +190,14 @@ def batch_key_point_2_rotation(centers_xyz, open_points_xyz, upper_points_xyz):
 
 
 def to_rect_grasp_group(_6d_grasp, camera):
-    '''
-    **Input:**
+    """**Input:**
 
     - camera: string of type of camera, 'realsense' or 'kinect'.
 
     **Output:**
 
     - RectGraspGroup instance or None.
-    '''
+    """
     tranlations = _6d_grasp.translations
     rotations = _6d_grasp.rotation_matrices
     depths = _6d_grasp.depths
@@ -225,11 +219,10 @@ def to_rect_grasp_group(_6d_grasp, camera):
 
 
 def to_open3d_geometry_list(_6d_grasp, color):
-    '''
-    **Output:**
+    """**Output:**
 
     - list of open3d.geometry.Geometry of the grippers.
-    '''
+    """
     geometry = []
     for i in range(len(_6d_grasp.grasp_group_array)):
         g = Grasp(_6d_grasp.grasp_group_array[i])
@@ -263,8 +256,7 @@ def mask_grasp_group(_6d_grasp_group, threshold):
 
 
 def batch_framexy_depth_2_xyz(pixel_x, pixel_y, depth, camera):
-    '''
-    **Input:**
+    """**Input:**
 
     - pixel_x: numpy array of int of the pixel x coordinate. shape: (-1,)
 
@@ -277,7 +269,7 @@ def batch_framexy_depth_2_xyz(pixel_x, pixel_y, depth, camera):
     **Output:**
 
     x, y, z: numpy array of float of x, y and z coordinates in camera frame. The unit is millimeter.
-    '''
+    """
     intrinsics = get_camera_intrinsic(camera)
     fx, fy = intrinsics[0, 0], intrinsics[1, 1]
     cx, cy = intrinsics[0, 2], intrinsics[1, 2]
@@ -288,11 +280,10 @@ def batch_framexy_depth_2_xyz(pixel_x, pixel_y, depth, camera):
 
 
 def batch_get_key_points(rect_grasp_group):
-    '''
-    **Output:**
+    """**Output:**
 
     - center, open_point, upper_point, each of them is a numpy array of shape (2,)
-    '''
+    """
     open_points = rect_grasp_group.open_points  # (-1, 2)
     centers = rect_grasp_group.center_points  # (-1, 2)
     heights = (rect_grasp_group.heights).reshape((-1, 1))  # (-1, )
@@ -311,8 +302,7 @@ def batch_get_key_points(rect_grasp_group):
 
 
 def batch_center_depth(depths, centers, open_points, upper_points):
-    '''
-    **Input:**
+    """**Input:**
 
     - depths: numpy array of the depths.
 
@@ -325,15 +315,14 @@ def batch_center_depth(depths, centers, open_points, upper_points):
     **Output:**
 
     - depths: numpy array of the grasp depth of shape (-1).
-    '''
+    """
     x = np.round(centers[:, 0]).astype(np.int32)
     y = np.round(centers[:, 1]).astype(np.int32)
     return depths[y, x]
 
 
 def to_grasp_group(rect_grasp_group, camera, center_z_depths):
-    '''
-    **Input:**
+    """**Input:**
 
     - camera: string of type of camera, 'kinect' or 'realsense'.
 
@@ -346,7 +335,7 @@ def to_grasp_group(rect_grasp_group, camera, center_z_depths):
     - grasp_group: GraspGroup instance or None.
 
     .. note:: The number may not be the same to the input as some depth may be invalid.
-    '''
+    """
 
     centers, open_points, upper_points = batch_get_key_points(rect_grasp_group)
     depths_2d = center_z_depths / 1000.0
@@ -382,8 +371,7 @@ def to_grasp_group(rect_grasp_group, camera, center_z_depths):
 
 
 def to_opencv_image(rect_grasp_group, opencv_rgb, shuffle, numGrasp=0):
-    '''
-    **input:**
+    """**input:**
 
     - opencv_rgb: numpy array of opencv BGR format.
 
@@ -392,7 +380,7 @@ def to_opencv_image(rect_grasp_group, opencv_rgb, shuffle, numGrasp=0):
     **Output:**
 
     - numpy array of opencv RGB format that shows the rectangle grasps.
-    '''
+    """
     img = copy.deepcopy(opencv_rgb)
     if numGrasp == 0:
         numGrasp = rect_grasp_group.__len__()
