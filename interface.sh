@@ -1,0 +1,35 @@
+CUDA_VISIBLE_DEVICES=2 python3 interface.py \
+--center-num 100 \
+--anchor-num 7 \
+--anchor-k 6 \
+--anchor-w 80 \
+--anchor-w-hggd 75.0 \
+--anchor-z 20 \
+--min-dis 12 \
+--grid-size 12 \
+--scene-l 160 \
+--scene-r 190 \
+--all-points-num 25600 \
+--group-num 512 \
+--local-k 10 \
+--rotation-num 1 \
+--ratio 8 \
+--loc-a 1 \
+--reg-b 5 \
+--cls-c 1 \
+--sigma 10 \
+--input-h 360 \
+--input-w 640 \
+--local-grasp-num 500 \
+--grasp-count 5000 \
+--local-thres 0.01 \
+--heatmap-thres 0.01 \
+--num-workers 6 \
+--dataset-path '/data1/robotics/6dto2dnew' \
+--scene-path '/data1/robotics/graspnet' \
+--full-pc-path '/data1/robotics/graspnet_fullpc' \
+--local-data-path '/data1/robotics/local_data_w6d' \
+--checkpoint-path 'logs/230717_105114_graspnet_realsense_infoadd_128c_randomwd_gth/epoch_13_acc_0.918_cover_0.773' \
+--dump-dir 'pred/test' \
+--description 'realsense_wd6d_128c_randomwd_2dheu_gth_novel' \
+--use-CE-loss

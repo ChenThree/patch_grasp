@@ -1,0 +1,568 @@
+import argparse
+import datetime
+import json
+import logging
+import os
+import random
+import sys
+
+import numpy as np
+import tensorboardX
+import torch
+import torch.multiprocessing as mp
+import torch.nn as nn
+import torch.optim as optim
+from matplotlib import pyplot as plt
+from torchsummary import summary
+
+from dataset.collision_detector import ModelFreeCollisionDetector
+from dataset.evaluation import anchor_output_process
+from models.losses import compute_theta_width_loss
+from customgraspnetAPI import Grasp, GraspGroup, GraspNetEval
+
+eval_scale = np.linspace(0.2, 1, 5)
+
+
+def log_acc_str(name, T, F):
+    T, F = int(T), int(F)
+    if T + F == 0:
+        return f'{name} 0/0 = 0'
+    return f'{name} {T}/{T + F} = {T / (T + F):.3f}'
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description='Train network')
+    # torch ddp
+    parser.add_argument('--world-size',
+                        type=int,
+                        default=1,
+                        help='torch ddp process count')
+    parser.add_argument('--rank',
+                        type=int,
+                        default=0,
+                        help='process rank for ddp')
+
+    # Network
+    # 2d
+    parser.add_argument('--hggd-mode',
+                        type=str,
+                        default='50',
+                        help='HGGD network backbone mode')
+    parser.add_argument('--input-h',
+                        type=int,
+                        default=360,
+                        help='Input image size for the network')
+    parser.add_argument('--input-w',
+                        type=int,
+                        default=640,
+                        help='Input image size for the network')
+
+    # pc
+    parser.add_argument('--mode',
+                        type=str,
+                        default='pointmlp',
+                        help='Network backbone mode')
+    parser.add_argument('--embed-dim',
+                        type=int,
+                        default=16,
+                        help='Network embed dim')
+    parser.add_argument(
+        '--center-num',
+        type=int,
+        default=128,
+        help='choose how many centers from 2d predicted heatmap')
+    parser.add_argument('--group-num',
+                        type=int,
+                        default=512,
+                        help='point num around one center of ball query')
+    parser.add_argument('--anchor-num',
+                        type=int,
+                        default=7,
+                        help='anchor num for gamma and beta')
+    parser.add_argument('--local-grasp-num',
+                        type=int,
+                        default=5000,
+                        help='number of local grasps in local pointcloud')
+
+    # Patch
+    parser.add_argument('--patch-size',
+                        type=int,
+                        default=64,
+                        help='local patch grid size')
+
+    # Dataset
+    parser.add_argument('--scene-l',
+                        type=int,
+                        default=0,
+                        help='Scene id left range')
+    parser.add_argument('--scene-r',
+                        type=int,
+                        default=100,
+                        help='Scene id right range')
+    parser.add_argument('--dataset-path',
+                        type=str,
+                        default='/data1/robotics/6dto2drefine_realsense_dense',
+                        help='Path to grasp dataset')
+    parser.add_argument('--scene-path',
+                        type=str,
+                        default='/data1/robotics/graspnet',
+                        help='Path to scene dataset')
+    parser.add_argument('--gtdepth-path',
+                        type=str,
+                        default='/data1/robotics/graspnet_fullpc/',
+                        help='Path to gtdepth dataset')
+    parser.add_argument('--fullpc-path',
+                        type=str,
+                        default='/data1/robotics/graspnet_fullpc/',
+                        help='Path to fullpc dataset')
+    parser.add_argument('--local-data-path',
+                        type=str,
+                        default='/data1/robotics/local_data',
+                        help='Path to local data dataset')
+    parser.add_argument('--checkpoint',
+                        type=str,
+                        default=None,
+                        help='Checkpoint path to load')
+    parser.add_argument('--hggd-checkpoint',
+                        type=str,
+                        default=None,
+                        help='HGGD checkpoint path to load')
+    parser.add_argument('--resume',
+                        type=str,
+                        default=None,
+                        help='Resume checkpoint path to load')
+    parser.add_argument('--num-workers',
+                        type=int,
+                        default=4,
+                        help='Dataset workers')
+
+    # Anchor
+    parser.add_argument('--ratio',
+                        type=int,
+                        default=8,
+                        help='Down sample ratio')
+    parser.add_argument('--grid-size',
+                        type=int,
+                        default=12,
+                        help='2D center select grid size')
+    parser.add_argument('--use-local-max',
+                        action='store_true',
+                        help='Whether use local max to detect 2d grasp')
+    parser.add_argument(
+        '--anchor-k',
+        type=int,
+        default=6,
+        help='The number of oriented anchor boxes with different angles')
+    parser.add_argument('--anchor-w-hggd',
+                        type=float,
+                        default=75.0,
+                        help='The default width of the anchor boxes')
+    parser.add_argument('--anchor-z',
+                        type=float,
+                        default=20.0,
+                        help='The default z of the grasp depth')
+    parser.add_argument('--anchor-w',
+                        type=float,
+                        default=80.0,
+                        help='The default width of the local width pred')
+    parser.add_argument('--grasp-count',
+                        type=int,
+                        default=1000,
+                        help='The default grasp count of one image')
+    parser.add_argument('--sigma',
+                        type=int,
+                        default=10,
+                        help='Gaussian kernel sigma')
+    parser.add_argument('--min-dis',
+                        type=int,
+                        default=12,
+                        help='Gaussian kernel min dis in label heatmap')
+    parser.add_argument('--offset-coef',
+                        type=float,
+                        default=1,
+                        help='loss coef for grasp 3d offset')
+    # Training
+    parser.add_argument('--use-fullpc',
+                        action='store_true',
+                        help='wheter use full-pc to train')
+    parser.add_argument('--use-patchpc',
+                        action='store_true',
+                        help='wheter use patch-pc to train')
+    parser.add_argument('--collision-detect',
+                        action='store_true',
+                        help='wheter use collision detection')
+    parser.add_argument('--patch-only',
+                        action='store_true',
+                        help='wheter use only local patches to train')
+    parser.add_argument('--patch-fusion',
+                        action='store_true',
+                        help='wheter use local patches fusion to train')
+    parser.add_argument('--adaptive-patch',
+                        action='store_true',
+                        help='whether to use adaptive local patch grid size')
+    parser.add_argument('--norm-space',
+                        action='store_true',
+                        help='whether to use normalized space to get grasp width')
+    parser.add_argument('--all-points-num',
+                        type=int,
+                        default=25600,
+                        help='downsample scene points')
+    parser.add_argument('--batch-size', type=int, default=8, help='Batch size')
+    parser.add_argument('--epochs',
+                        type=int,
+                        default=20,
+                        help='Training epochs')
+    parser.add_argument('--lr', type=float, default=3e-3, help='Learning rate')
+    parser.add_argument(
+        '--optim',
+        type=str,
+        default='adam',
+        help='Optmizer for the training. (adam or adamw or SGD)')
+    parser.add_argument(
+        '--step-cnt',
+        type=int,
+        default=1,
+        help='Network batch step cnt (batch_size * step_cnt == real_batch_size)'
+    )
+    parser.add_argument('--noise', type=float, default=0.0, help='Depth noise')
+
+    # distill
+    parser.add_argument('--use-kl',
+                        action='store_true',
+                        help='Use kl div in distillation')
+    parser.add_argument('--temperature',
+                        type=float,
+                        default=5,
+                        help='Temperature for kl div')
+    parser.add_argument('--kl-coef',
+                        type=float,
+                        default=10,
+                        help='coef for loss kl')
+    parser.add_argument('--use-fitnet',
+                        action='store_true',
+                        help='Use feature mse (fitnet) in distillation')
+    parser.add_argument('--fitnet-coef',
+                        type=float,
+                        default=100,
+                        help='coef for loss fitnet')
+    parser.add_argument('--use-sim',
+                        action='store_true',
+                        help='Use feature sim in distillation')
+    parser.add_argument('--sim-coef',
+                        type=float,
+                        default=10,
+                        help='coef for loss sim')
+    parser.add_argument(
+        '--use-id',
+        action='store_true',
+        help='Use instance-aware label-wise embedding distillation')
+    parser.add_argument('--id-coef',
+                        type=float,
+                        default=10,
+                        help='coef for loss id')
+    parser.add_argument(
+        '--use-cd',
+        action='store_true',
+        help='Use class-aware label-wise embedding distillation')
+    parser.add_argument('--cd-coef',
+                        type=float,
+                        default=10,
+                        help='coef for loss cd')
+
+    # grasp detection
+    parser.add_argument('--local-k',
+                        type=int,
+                        default=10,
+                        help='Local anchor top-k selection')
+    parser.add_argument('--heatmap-thres',
+                        type=float,
+                        default=0.0,
+                        help='2D grasp generation heatmap_thres')
+    parser.add_argument('--local-thres',
+                        type=float,
+                        default=0.0,
+                        help='6D grasp generation local multi_cls score thres')
+
+    # Logging etc.
+    parser.add_argument('--description',
+                        type=str,
+                        default='',
+                        help='Training description')
+    parser.add_argument('--save-freq',
+                        type=int,
+                        default=5,
+                        help='Model save frequency')
+    parser.add_argument('--logdir',
+                        type=str,
+                        default='./logs/',
+                        help='Log directory')
+    parser.add_argument('--random-seed',
+                        type=int,
+                        default=123,
+                        help='Random seed')
+
+    args = parser.parse_args()
+    return args
+
+
+def prepare_torch(args):
+    # multiprocess
+    # mp.set_start_method('spawn')
+    # set torch and gpu setting
+    np.set_printoptions(precision=4, suppress=True)
+    torch.set_printoptions(precision=4, sci_mode=False)
+    torch.set_num_threads(8)
+    if torch.cuda.is_available():
+        torch.backends.cudnn.enabled = True
+        torch.backends.cudnn.benchmark = False
+    else:
+        raise RuntimeError('CUDA not available')
+
+    # random seed
+    random.seed(args.random_seed)
+    np.random.seed(args.random_seed)
+    torch.manual_seed(args.random_seed)
+
+
+def prepare_logger(args, mode='train'):
+    # Set-up output directories
+    net_desc = datetime.datetime.now().strftime('%y%m%d_%H%M%S')
+    net_desc = net_desc + '_' + args.description
+    if mode == 'test':
+        net_desc = 'test' + net_desc
+
+    save_folder = os.path.join(args.logdir, net_desc)
+    if not os.path.exists(save_folder):
+        os.makedirs(save_folder)
+    tb = tensorboardX.SummaryWriter(save_folder)
+
+    # Save commandline args
+    if args is not None:
+        params_path = os.path.join(save_folder, 'commandline_args.json')
+        with open(params_path, 'w') as f:
+            json.dump(vars(args), f)
+
+    # Initialize logging
+    logging.root.handlers = []
+    logging.basicConfig(
+        level=logging.INFO,
+        filename='{0}/{1}.log'.format(save_folder, 'log'),
+        format=
+        '[%(asctime)s] {%(pathname)s:%(lineno)d} %(levelname)s - %(message)s',
+        datefmt='%H:%M:%S')
+    # set up logging to console
+    console = logging.StreamHandler()
+    console.setLevel(logging.DEBUG)
+    # set a format which is simpler for console use
+    formatter = logging.Formatter('%(name)-12s: %(levelname)-8s %(message)s')
+    console.setFormatter(formatter)
+    # add the handler to the root logger
+    logging.getLogger('').addHandler(console)
+
+    return tb, save_folder
+
+
+def get_optimizer(args, params):
+    # get optimizer
+    if args.optim.lower() == 'adam':
+        optimizer = optim.Adam(params, lr=args.lr)
+    elif args.optim.lower() == 'adamw':
+        optimizer = optim.AdamW(params, lr=args.lr, weight_decay=1e-2)
+    elif args.optim.lower() == 'sgd':
+        optimizer = optim.SGD(params,
+                              lr=args.lr,
+                              momentum=0.9,
+                              weight_decay=2e-4)
+    else:
+        raise NotImplementedError('Optimizer {} is not implemented'.format(
+            args.optim))
+    return optimizer
+
+
+def print_model(args, input_channels, model, save_folder):
+    summary(model, (input_channels, args.input_w, args.input_h), device='cpu')
+    with open(os.path.join(save_folder, 'arch.txt'), 'w') as f:
+        sys.stdout = f
+        summary(model, (input_channels, args.input_w, args.input_h),
+                device='cpu')
+        sys.stdout = sys.__stdout__
+
+
+def log_match_result(results, dis_criterion, rot_criterion):
+    for scale_factor in eval_scale:
+        # get threshold from criterion and factor
+        thre_dis = dis_criterion * scale_factor
+        thre_rot = rot_criterion * scale_factor
+
+        t_trans, f_trans = results[f'trans_{thre_dis}']
+        t_rot, f_rot = results[f'rot_{thre_rot}']
+        t_grasp, f_grasp = results[f'grasp_{scale_factor}']
+
+        t_str = log_acc_str(f'trans_{thre_dis:.2f}', t_trans, f_trans)
+        r_str = log_acc_str(f'rot_{thre_rot:.2f}', t_rot, f_rot)
+        g_str = log_acc_str(f'grasp_{scale_factor:.2f}', t_grasp, f_grasp)
+
+        logging.info(f'{t_str}  {r_str}  {g_str}')
+
+
+def log_and_save(args,
+                 tb,
+                 results,
+                 epoch,
+                 anchornet,
+                 localnet,
+                 optimizer,
+                 anchors,
+                 save_folder,
+                 mode='regnet'):
+    # Log validation results to tensorbaord
+    # loss
+    tb.add_scalar('val_loss/loss', results['loss'], epoch)
+    tb.add_scalar('val_loss/theta_loss', results['theta_loss'], epoch)
+    for n, l in results['losses'].items():
+        tb.add_scalar('val_loss/' + n, l, epoch)
+
+    logging.info('Validation Loss:')
+    logging.info(f'test loss: {results["loss"]:.3f}')
+    logging.info(f'theta loss: {results["theta_loss"]:.3f}')
+    if 'cls_loss' in results['losses']:
+        logging.info(
+            f'reg: {results["losses"]["reg_loss"]:.3f}, cls: {results["losses"]["cls_loss"]:.3f}'
+        )
+        logging.info(
+            f'width: {results["losses"]["width_loss"]:.3f}'
+        )
+    tb.add_scalar('val_loss/multi_cls_loss', results['multi_cls_loss'], epoch)
+    tb.add_scalar('val_loss/offset_loss', results['offset_loss'], epoch)
+    logging.info(f'multicls_loss: {results["multi_cls_loss"]:.3f}')
+    logging.info(f'offset_loss: {results["offset_loss"]:.3f}')
+
+    # coverage
+    cover_cnt = results['cover_cnt']
+    label_cnt = results['label_cnt']
+    tb.add_scalar('coverage', cover_cnt / label_cnt, epoch)
+    logging.info(
+        f'coverage rate: {cover_cnt} / {label_cnt} = {cover_cnt / label_cnt:.3f}'
+    )
+
+    # 2d iou
+    if results['total'] > 0:
+        iou = results['correct'] / results['total']
+        tb.add_scalar('IOU', iou, epoch)
+        logging.info(f'2d iou: {iou:.2f}')
+
+    # regnet validation
+    if mode == 'regnet':
+        view_num = results['grasp_nocoll_view_num']
+        vgr = results['vgr']
+        score = results['score']
+        if view_num > 0:
+            tb.add_scalar('collision_free_ratio', vgr / view_num, epoch)
+            tb.add_scalar('score', score / view_num, epoch)
+
+            logging.info('REGNet validation:')
+            logging.info(f'vgr: {vgr} / {view_num} = {vgr / view_num:.3f}')
+            logging.info(
+                f'score: {score:.3f} / {view_num} = {score / view_num:.3f}')
+        else:
+            logging.info('No collision-free grasp')
+    elif mode == 'graspnet':
+        logging.info('please run test_graspnet.py for graspnet result')
+
+    # Save best performing network
+    if epoch % args.save_freq == 0 and optimizer is not None:
+        if mode == 'regnet':
+            torch.save(
+                {
+                    'anchor': anchornet.module.state_dict(),
+                    'local': localnet.module.state_dict(),
+                    'optimizer': optimizer.state_dict(),
+                    'gamma': anchors['gamma'],
+                    'beta': anchors['beta']
+                },
+                os.path.join(
+                    save_folder,
+                    f'epoch_{epoch}_score_{score / view_num:.3f}_cover_{cover_cnt / label_cnt:.3f}'
+                ))
+        elif mode == 'graspnet':
+            t_grasp, f_grasp = results['grasp_0.2']
+            acc = t_grasp / (t_grasp + f_grasp)
+            tb.add_scalar('score', acc, epoch)
+            torch.save(
+                {
+                    'anchor': anchornet.module.state_dict(),
+                    'local': localnet.module.state_dict(),
+                    'optimizer': optimizer.state_dict(),
+                    'gamma': anchors['gamma'],
+                    'beta': anchors['beta']
+                },
+                os.path.join(
+                    save_folder,
+                    f'epoch_{epoch}_acc_{acc:.3f}_cover_{cover_cnt / label_cnt:.3f}'
+                ))
+
+
+def log_test_result(args, results, epoch, mode='regnet'):
+    # Log validation results to tensorbaord
+    # loss
+    logging.info('Test Loss:')
+    logging.info(f'test loss: {results["loss"]:.3f}')
+    logging.info(f'anchor loss: {results["theta_loss"]:.3f}')
+    logging.info(
+        f'reg: {results["losses"]["reg_loss"]:.3f}, cls: {results["losses"]["cls_loss"]:.3f}'
+    )
+    logging.info(f'multicls_loss: {results["multi_cls_loss"]:.3f}')
+
+    # coverage
+    cover_cnt = results['cover_cnt']
+    label_cnt = results['label_cnt']
+    logging.info(
+        f'coverage rate: {cover_cnt} / {label_cnt} = {cover_cnt / label_cnt:.3f}'
+    )
+
+    # 2d iou
+    iou = results['correct'] / (results['correct'] + results['failed'])
+    logging.info(f'2d iou: {iou:.2f}')
+
+    # regnet validation
+    if mode == 'regnet':
+        view_num = results['grasp_nocoll_view_num']
+        vgr = results['vgr']
+        score = results['score']
+        if view_num > 0:
+            logging.info('REGNet validation:')
+            logging.info(f'vgr: {vgr} / {view_num} = {vgr / view_num:.3f}')
+            logging.info(
+                f'score: {score:.3f} / {view_num} = {score / view_num:.3f}')
+        else:
+            logging.info('No collision-free grasp')
+    elif mode == 'graspnet':
+        logging.info('please run test_graspnet.py for graspnet result')
+
+
+def log_theta_loss(epoch, batch_idx, loss, theta_loss, theta_losses, batch_cnt):
+    logging.info('Epoch: {}, Batch: {}, total_loss: {:0.4f}'.format(
+        epoch, batch_idx, loss / batch_cnt))
+    logging.info('theta_loss: {:0.4f}'.format(theta_loss / batch_cnt))
+    logging.info(
+        'reg_loss: {:0.4f}, cls_loss: {:0.4f}, width_loss: {:0.4f}'.format(
+            theta_losses['reg_loss'] / batch_cnt,
+            theta_losses['cls_loss'] / batch_cnt,
+            theta_losses['width_loss'] / batch_cnt))
+
+
+def dump_grasp(epoch, batch_idx, pred_gg, scene_list, dump_dir='./pred'):
+    gg = GraspGroup()
+    for g in pred_gg:
+        g = Grasp(1, g.width, 0.02, 0.02, g.rotation.reshape(9, ),
+                  g.translation, -1)
+        gg.add(g)
+
+    # save grasps
+    save_dir = os.path.join(dump_dir, f'epoch_{epoch}')
+    save_dir = os.path.join(save_dir, scene_list[batch_idx])
+    save_dir = os.path.join(save_dir, 'realsense')
+    save_path = os.path.join(save_dir, str(batch_idx % 256).zfill(4) + '.npy')
+    if not os.path.exists(save_dir):
+        os.makedirs(save_dir)
+    gg.save_npy(save_path)

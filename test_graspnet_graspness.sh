@@ -1,0 +1,28 @@
+CUDA_VISIBLE_DEVICES=0 python test_graspnet_graspness.py \
+--center-num 192 \
+--anchor-num 7 \
+--anchor-w 80 \
+--anchor-w-hggd 50.0 \
+--anchor-z 20 \
+--min-dis 8 \
+--grid-size 8 \
+--scene-l 100 \
+--scene-r 130 \
+--all-points-num 25600 \
+--group-num 512 \
+--local-k 10 \
+--rotation-num 1 \
+--input-h 360 \
+--input-w 640 \
+--local-grasp-num 500 \
+--grasp-count 5000 \
+--local-thres 0.01 \
+--heatmap-thres 0.01 \
+--num-workers 6 \
+--dataset-path '/data/grasp_group/6dto2drefine_kinect' \
+--scene-path '/ssd/grasp_group/graspnet' \
+--full-pc-path '/data/grasp_group/graspnet_fullpc' \
+--local-data-path '/ssd/local_data_randomwd_gth_kinect' \
+--checkpoint-path 'logs/230916_002545_graspnet_randomwd_gth_kinect/epoch_11_acc_0.863_cover_0.645' \
+--dump-dir 'pred0/test' \
+--description 'graspness192_kinect_seen'

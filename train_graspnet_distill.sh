@@ -1,0 +1,40 @@
+CUDA_VISIBLE_DEVICES=0 python train_graspnet_distill.py \
+--world-size 1 \
+--rank 0 \
+--batch-size 4 \
+--step-cnt 2 \
+--use-fitnet \
+--fitnet-coef 100 \
+--patch-only \
+--use-fullpc \
+--lr 1e-2 \
+--mode minfcnn \
+--anchor-num 7 \
+--anchor-k 6 \
+--anchor-w 80 \
+--anchor-z 20 \
+--anchor-w-hggd 75 \
+--grid-size 12 \
+--min-dis 12 \
+--all-points-num 25600 \
+--group-num 512 \
+--center-num 256 \
+--scene-l 0 \
+--scene-r 100 \
+--noise 0 \
+--input-w 640 \
+--input-h 360 \
+--epochs 12 \
+--num-workers 6 \
+--local-grasp-num 500 \
+--grasp-count 5000 \
+--save-freq 1 \
+--optim 'adamw' \
+--dataset-path '/data/grasp_group/6dto2drefine_realsense_dense' \
+--scene-path '/ssd1/grasp_group/graspnet' \
+--fullpc-path '/data/grasp_group/graspnet_fullpc' \
+--gtdepth-path '/data/grasp_group/graspnet_fullpc_singleview_realsense' \
+--local-data-path '/ssd2/grasp_group/local_data_realsense_random_sig64x0.5_0.06-0.12_25600x256x512_patch64_half' \
+--description 'graspnet_patch_fitnet_realsense' \
+--checkpoint './logs/231206_031135_graspnet_patch_gt_realsense/epoch_11_acc_0.974_cover_0.802' \
+--hggd-checkpoint './logs/checkpoint/graspnet_hggd_realsense'
