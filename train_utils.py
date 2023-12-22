@@ -64,7 +64,7 @@ def parse_args():
                         help='Network backbone mode')
     parser.add_argument('--embed-dim',
                         type=int,
-                        default=16,
+                        default=256,
                         help='Network embed dim')
     parser.add_argument(
         '--center-num',
@@ -194,9 +194,6 @@ def parse_args():
     parser.add_argument('--patch-only',
                         action='store_true',
                         help='wheter use only local patches to train')
-    parser.add_argument('--patch-fusion',
-                        action='store_true',
-                        help='wheter use local patches fusion to train')
     parser.add_argument('--adaptive-patch',
                         action='store_true',
                         help='whether to use adaptive local patch grid size')
@@ -226,49 +223,6 @@ def parse_args():
         help='Network batch step cnt (batch_size * step_cnt == real_batch_size)'
     )
     parser.add_argument('--noise', type=float, default=0.0, help='Depth noise')
-
-    # distill
-    parser.add_argument('--use-kl',
-                        action='store_true',
-                        help='Use kl div in distillation')
-    parser.add_argument('--temperature',
-                        type=float,
-                        default=5,
-                        help='Temperature for kl div')
-    parser.add_argument('--kl-coef',
-                        type=float,
-                        default=10,
-                        help='coef for loss kl')
-    parser.add_argument('--use-fitnet',
-                        action='store_true',
-                        help='Use feature mse (fitnet) in distillation')
-    parser.add_argument('--fitnet-coef',
-                        type=float,
-                        default=100,
-                        help='coef for loss fitnet')
-    parser.add_argument('--use-sim',
-                        action='store_true',
-                        help='Use feature sim in distillation')
-    parser.add_argument('--sim-coef',
-                        type=float,
-                        default=10,
-                        help='coef for loss sim')
-    parser.add_argument(
-        '--use-id',
-        action='store_true',
-        help='Use instance-aware label-wise embedding distillation')
-    parser.add_argument('--id-coef',
-                        type=float,
-                        default=10,
-                        help='coef for loss id')
-    parser.add_argument(
-        '--use-cd',
-        action='store_true',
-        help='Use class-aware label-wise embedding distillation')
-    parser.add_argument('--cd-coef',
-                        type=float,
-                        default=10,
-                        help='coef for loss cd')
 
     # grasp detection
     parser.add_argument('--local-k',

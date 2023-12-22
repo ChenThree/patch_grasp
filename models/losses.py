@@ -127,7 +127,6 @@ def compute_theta_width_loss(pred_theta_cls,
                              pred_width_reg,
                              gg_labels: list,
                              anchor_w,
-                             centers=None,
                              reg_b=5,
                              cls_c=1,
                              reg_w=1):
@@ -168,13 +167,7 @@ def compute_theta_width_loss(pred_theta_cls,
             g_pos = g_pos.astype(np.int64)  # (graspnum,)
 
             # using normalized grasp space
-            if centers is not None:
-                # get pixel width
-                width_reg = np.log(gg_label[:, -1] * 1e3 /
-                                   (anchor_w * centers[i, 2] + eps))
-            else:
-                # get real width
-                width_reg = np.log(gg_label[:, -1] * 1e3 / anchor_w)
+            width_reg = np.log(gg_label[:, -1] * 1e3 / anchor_w)
 
             np.add.at(cls_labels[i], g_pos, 1)
             np.add.at(offset_labels[i], g_pos, theta_offset)
@@ -184,6 +177,7 @@ def compute_theta_width_loss(pred_theta_cls,
     count_map = cls_labels + (cls_labels == 0)
     offset_labels = offset_labels / count_map
     width_labels = width_labels / count_map
+    # print(width_labels.mean(), width_labels.min(), width_labels.max())
 
     # sigmoid for cls mask
     cls_labels = cls_labels / (cls_labels.max(-1, keepdims=True) + eps)

@@ -7,21 +7,21 @@ CUDA_VISIBLE_DEVICES=0 python train_graspnet_local.py \
 --lr 1e-2 \
 --adaptive-patch \
 --patch-only \
---mode minfcnn \
 --embed-dim 256 \
+--scene-l 0 \
+--scene-r 100 \
+--anchor-w 70 \
+--noise 0 \
+--mode minfcnn \
+--all-points-num 25600 \
+--group-num 512 \
 --hggd-mode 50 \
 --anchor-num 7 \
 --anchor-k 6 \
 --anchor-z 20 \
---anchor-w 80 \
 --anchor-w-hggd 75 \
 --grid-size 12 \
 --min-dis 12 \
---all-points-num 25600 \
---group-num 512 \
---scene-l 0 \
---scene-r 100 \
---noise 0 \
 --input-w 640 \
 --input-h 360 \
 --epochs 12 \

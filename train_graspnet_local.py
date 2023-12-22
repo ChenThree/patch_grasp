@@ -25,8 +25,7 @@ from dataset.pc_dataset_tools import (data_process, get_center_group_label,
                                       get_ori_grasp_label, process_local_data)
 from dataset.utils import shift_anchors
 from models.anchornet import AnchorGraspNet
-from models.localgraspnet import (PatchMultiGraspNet, PointMLDecoderGraspNet,
-                                  PointMultiGraspNet)
+from models.localgraspnet import PatchMultiGraspNet, PointMultiGraspNet
 from models.losses import compute_multicls_loss, compute_theta_width_loss
 from models.utils import BNMomentumScheduler
 from train_utils import *
@@ -38,12 +37,6 @@ eps = 1e-6
 
 def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
              val_data: torch.utils.data.DataLoader, anchors: dict, args):
-    """Run validation.
-
-    :param net: Network
-    :param val_data: Validation Dataset
-    :return: Successes, Failures and Losses
-    """
     fixed_grid_size = args.grid_size
     fixed_center_num = 48
 
@@ -215,6 +208,12 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             # patch_centers = local_patches[..., 3:].mean(1, keepdim=True)
             local_patches[..., 3:] -= mask * patch_centers
 
+            # norm space
+            if args.norm_space:
+                # grid size in real = 2 * augmented_width
+                # grid size in pixel = 2 * fx * augmented_width / center_depth
+                local_patches /= args.anchor_w / 1e3
+
             # get data time
             time_data += time() - start
             start = time()
@@ -242,31 +241,26 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                 valid_center_num += len(gg) > 0
 
             # get theta loss
-            theta_lossd = compute_theta_width_loss(
-                theta_cls,
-                theta_offset,
-                width_reg,
-                gg_labels,
-                centers=valid_local_centers[0].cpu().numpy()
-                if args.norm_space else None,
-                anchor_w=args.anchor_w)
+            theta_lossd = compute_theta_width_loss(theta_cls,
+                                                   theta_offset,
+                                                   width_reg,
+                                                   gg_labels,
+                                                   anchor_w=args.anchor_w)
             theta_loss = theta_lossd['loss']
             theta_losses = theta_lossd['losses']
 
             # postprocess
-            theta_cls = theta_cls.sigmoid().clip(
-                eps, 1 - eps).detach().cpu().numpy().squeeze()
-            theta_offset = theta_offset.clip(
-                -0.5, 0.5).detach().cpu().numpy().squeeze()
-            width_reg = width_reg.detach().cpu().numpy().squeeze()
-            thetas, widths_6d = get_thetas_widths(
-                theta_cls,
-                theta_offset,
-                width_reg,
-                centers=valid_local_centers[0].cpu().numpy()
-                if args.norm_space else None,
-                anchor_w=args.anchor_w,
-                rotation_num=1)
+            theta_cls = theta_cls.sigmoid().clip(eps, 1 -
+                                                 eps).detach().cpu().numpy()
+            theta_offset = theta_offset.clip(-0.5, 0.5).detach().cpu().numpy()
+            width_reg = width_reg.detach().cpu().numpy()
+            thetas, widths_6d = get_thetas_widths(theta_cls,
+                                                  theta_offset,
+                                                  width_reg,
+                                                  anchor_w=args.anchor_w,
+                                                  rotation_num=1)
+            thetas = thetas.squeeze()
+            widths_6d = widths_6d.squeeze()
             grasp_info = torch.from_numpy(thetas)[:, None].cuda()
 
             # detect 6d grasp from 2d output and 6d output
@@ -486,6 +480,13 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
                                                    args.patch_size, -1)
         # patch_centers = local_patches[..., 3:].mean(1, keepdim=True)
         local_patches[..., 3:] -= mask * patch_centers
+
+        # norm space
+        if args.norm_space:
+            # grid size in real = 2 * augmented_width
+            # grid size in pixel = 2 * fx * augmented_width / center_depth
+            local_patches /= args.anchor_w / 1e3
+
         # network
         if args.patch_only:
             _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
@@ -526,13 +527,11 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
                 #     shift_epoch = 0
 
         # get theta loss
-        theta_lossd = compute_theta_width_loss(
-            theta_cls,
-            theta_offset,
-            width_reg,
-            gg_labels,
-            centers=local_centers.cpu().numpy() if args.norm_space else None,
-            anchor_w=args.anchor_w)
+        theta_lossd = compute_theta_width_loss(theta_cls,
+                                               theta_offset,
+                                               width_reg,
+                                               gg_labels,
+                                               anchor_w=args.anchor_w)
         theta_loss = theta_lossd['loss']
         theta_losses = theta_lossd['losses']
 
@@ -540,7 +539,7 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
         theta_cls = theta_cls.sigmoid().clip(eps,
                                              1 - eps).detach().cpu().numpy()
         theta_offset = theta_offset.clip(-0.5, 0.5).detach().cpu().numpy()
-        width_reg = width_reg.clip(-0.5, 0.5).detach().cpu().numpy()
+        width_reg = width_reg.detach().cpu().numpy()
         thetas, _ = get_thetas_widths(theta_cls,
                                       theta_offset,
                                       width_reg,
@@ -656,7 +655,6 @@ def run():
 
     # check norm space
     if args.norm_space:
-        args.anchor_w *= 2
         logging.info(
             f'Use normalized grasp space, anchor_w is set to {args.anchor_w}')
 
@@ -715,16 +713,7 @@ def run():
                                       k_neighbors=[16, 16],
                                       reducers=[4, 4],
                                       anchor_w=args.anchor_w,
-                                      mode=args.mode,
-                                      patch_fusion=args.patch_fusion)
-    # localnet = PointMLDecoderGraspNet(args.anchor_num**2,
-    #                                   theta_k_cls=6,
-    #                                   embed_dim=args.embed_dim,
-    #                                   anchor_w=args.anchor_w)
-
-    # print para count
-    localnet_params = sum(p.numel() for p in localnet.parameters())
-    logging.info(f'localnet paras == {localnet_params}')
+                                      mode=args.mode)
 
     # load checkpoint and anchors
     shift_epoch = 5
