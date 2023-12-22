@@ -531,8 +531,10 @@ def get_ori_grasp_label(grasppath):
 
 
 # @timing
-def get_center_group_label(local_center: List, grasp_labels: List,
-                           local_grasp_num, dis=0.02) -> List:
+def get_center_group_label(local_center: List,
+                           grasp_labels: List,
+                           local_grasp_num,
+                           dis=0.02) -> List:
     batch_size = len(local_center)
     gg_group_labels = []
     total_labels = torch.zeros((0, 9), dtype=torch.float32, device='cuda')

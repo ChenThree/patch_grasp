@@ -18,6 +18,7 @@ EPS = 1e-8
 
 
 class Grasp():
+
     def __init__(self, *args):
         '''
         **Input:**
@@ -226,6 +227,7 @@ class Grasp():
 
 
 class GraspGroup():
+
     def __init__(self, *args):
         '''
         **Input:**
@@ -601,6 +603,7 @@ class GraspGroup():
 
 
 class RectGrasp():
+
     def __init__(self, *args):
         '''
         **Input:**
@@ -817,6 +820,7 @@ class RectGrasp():
 
 
 class RectGraspGroup():
+
     def __init__(self, *args):
         '''
         **Input:**

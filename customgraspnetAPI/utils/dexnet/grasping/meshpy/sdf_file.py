@@ -17,6 +17,7 @@ class SdfFile:
     filepath : :obj:`str`
         The full path to the .sdf or .csv file associated with this reader/writer.
     """
+
     def __init__(self, filepath):
         """Construct and initialize a .sdf file reader and writer.
 

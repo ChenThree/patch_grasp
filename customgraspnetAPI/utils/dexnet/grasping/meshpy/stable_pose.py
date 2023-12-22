@@ -28,6 +28,7 @@ class StablePose(object):
     T_obj_table : :obj:`RigidTransform`
         A RigidTransform representation of the pose's rotation matrix.
     """
+
     def __init__(self, p, r, x0, face=None, stp_id=-1):
         """Create a new stable pose object.
 

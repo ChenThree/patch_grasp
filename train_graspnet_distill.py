@@ -9,6 +9,11 @@ import torch.nn.functional as F
 import torch.optim as optim
 import torch.utils.data
 from matplotlib import pyplot as plt
+from models.anchornet import AnchorGraspNet
+from models.distill_losses import CD, ID, DistillKL, cka
+from models.localgraspnet import (PatchMultiGraspNet, PointMLDecoderGraspNet,
+                                  PointMultiGraspNet)
+from models.losses import compute_multicls_loss, compute_theta_width_loss
 from PIL import Image
 from torchsummary import summary
 from tqdm import tqdm
@@ -24,11 +29,6 @@ from dataset.pc_dataset_tools import (data_process, get_center_group_label,
                                       get_local_data_fps, get_ori_grasp_label,
                                       get_ori_local_grasp_label,
                                       process_local_data)
-from models.anchornet import AnchorGraspNet
-from models.distill_losses import CD, ID, DistillKL, cka
-from models.localgraspnet import (PatchMultiGraspNet, PointMLDecoderGraspNet,
-                                  PointMultiGraspNet)
-from models.losses import compute_multicls_loss, compute_theta_width_loss
 from train_utils import *
 
 dis_criterion = 0.05
@@ -208,10 +208,10 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
 
             # get theta loss
             theta_lossd = compute_theta_width_loss(theta_cls,
-                                             theta_offset,
-                                             width_reg,
-                                             gg_labels,
-                                             anchor_w=args.anchor_w)
+                                                   theta_offset,
+                                                   width_reg,
+                                                   gg_labels,
+                                                   anchor_w=args.anchor_w)
             theta_loss = theta_lossd['loss']
             theta_losses = theta_lossd['losses']
 
@@ -459,10 +459,10 @@ def train(epoch, localnet: nn.Module, localnet_t: nn.Module,
 
         # get theta loss
         theta_lossd = compute_theta_width_loss(theta_cls,
-                                         theta_offset,
-                                         width_reg,
-                                         gg_labels,
-                                         anchor_w=args.anchor_w)
+                                               theta_offset,
+                                               width_reg,
+                                               gg_labels,
+                                               anchor_w=args.anchor_w)
         theta_loss = theta_lossd['loss']
         theta_losses = theta_lossd['losses']
 

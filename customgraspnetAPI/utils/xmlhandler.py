@@ -15,6 +15,7 @@ from .trans3d import get_mat, pos_quat_to_pose_4x4
 
 
 class xmlWriter():
+
     def __init__(self, topfromreader=None):
         self.topfromreader = topfromreader
         self.poselist = []
@@ -78,6 +79,7 @@ class xmlWriter():
 
 
 class xmlReader():
+
     def __init__(self, xmlfilename):
         self.xmlfilename = xmlfilename
         etree = ET.parse(self.xmlfilename)

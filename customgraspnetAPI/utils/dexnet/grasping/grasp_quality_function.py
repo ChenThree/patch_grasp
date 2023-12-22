@@ -56,6 +56,7 @@ class GraspQualityResult:
         uncertainty estimate of the quality value
     quality_config : :obj:`GraspQualityConfig`
     """
+
     def __init__(self, quality, uncertainty=0.0, quality_config=None):
         self.quality = quality
         self.uncertainty = uncertainty
@@ -116,6 +117,7 @@ class GraspQualityFunction(object):
 
 class QuasiStaticQualityFunction(GraspQualityFunction):
     """Grasp quality metric using a quasi-static model."""
+
     def __init__(self, graspable, quality_config):
         GraspQualityFunction.__init__(self, graspable, quality_config)
 
@@ -155,6 +157,7 @@ class QuasiStaticQualityFunction(GraspQualityFunction):
 class RobustQuasiStaticQualityFunction(GraspQualityFunction):
     """Grasp quality metric using a robust quasi-static model (average over
     random perturbations)"""
+
     def __init__(self,
                  graspable,
                  quality_config,
@@ -207,6 +210,7 @@ class RobustQuasiStaticQualityFunction(GraspQualityFunction):
 
 
 class GraspQualityFunctionFactory:
+
     @staticmethod
     def create_quality_function(graspable, quality_config):
         """Creates a quality function for a particular object based on a

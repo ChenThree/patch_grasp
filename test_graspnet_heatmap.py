@@ -6,9 +6,15 @@ from time import time
 import numpy as np
 import torch
 import torch.nn.functional as F
+from models.anchornet import AnchorGraspNet
+from models.localgraspnet import (PatchMultiGraspNet, PointMLDecoderGraspNet,
+                                  PointMultiGraspNet)
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
+from customgraspnetAPI import Grasp as GraspNetGrasp
+from customgraspnetAPI import GraspGroup as GraspNetGraspGroup
+from customgraspnetAPI import GraspNetEval
 from dataset.config import camera, get_camera_intrinsic
 from dataset.evaluation import (anchor_output_process, collision_detect,
                                 detect_2d_grasp, detect_6d_grasp_multi,
@@ -17,12 +23,6 @@ from dataset.grasp import GraspGroup as OurGraspGroup
 from dataset.graspnet_dataset import GraspnetPointDataset
 from dataset.pc_dataset_tools import (center2dtopc, data_process,
                                       get_local_patches)
-from models.anchornet import AnchorGraspNet
-from models.localgraspnet import (PatchMultiGraspNet, PointMLDecoderGraspNet,
-                                  PointMultiGraspNet)
-from customgraspnetAPI import Grasp as GraspNetGrasp
-from customgraspnetAPI import GraspGroup as GraspNetGraspGroup
-from customgraspnetAPI import GraspNetEval
 from train_utils import *
 
 parser = argparse.ArgumentParser()
@@ -128,7 +128,8 @@ args = parser.parse_args()
 # check norm space
 if args.norm_space:
     args.anchor_w *= 2
-    logging.info(f'Use normalized grasp space, anchor_w is set to {args.anchor_w}')
+    logging.info(
+        f'Use normalized grasp space, anchor_w is set to {args.anchor_w}')
 
 eps = 1e-6
 

@@ -22,16 +22,23 @@ from pytorch3d.ops import sample_farthest_points
 
 def hggd_parse_args():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--checkpoint-path', default='/home/tw/code/challengegrasp/challenge_grasp/localgrasp/logs/230717_105114_graspnet_realsense_infoadd_128c_randomwd_gth/epoch_13_acc_0.918_cover_0.773')
+    parser.add_argument(
+        '--checkpoint-path',
+        default=
+        '/home/tw/code/challengegrasp/challenge_grasp/localgrasp/logs/230717_105114_graspnet_realsense_infoadd_128c_randomwd_gth/epoch_13_acc_0.918_cover_0.773'
+    )
 
     # 2d
     parser.add_argument('--input-h', type=int, default=360)
     parser.add_argument('--input-w', type=int, default=640)
     parser.add_argument('--anchor-w', type=float, default=50.0)
-    parser.add_argument('--intrinsics', type=list, default=[]
-                        # default=[[927.1997, 0, 640], [0, 927.1997, 360], [0, 0, 1]],
-                        # # default=[[463.6, 0., 320.], [0., 463.6, 180.], [0., 0., 1.]],
-)
+    parser.add_argument(
+        '--intrinsics',
+        type=list,
+        default=[]
+        # default=[[927.1997, 0, 640], [0, 927.1997, 360], [0, 0, 1]],
+        # # default=[[463.6, 0., 320.], [0., 463.6, 180.], [0., 0., 1.]],
+    )
     # pc
     parser.add_argument('--all-points-num', type=int, default=51200)
     parser.add_argument('--anchor-num', type=int, default=7)
@@ -42,9 +49,13 @@ def hggd_parse_args():
     parser.add_argument('--local-thres', type=float, default=0.1)
 
     # others
-    parser.add_argument('--random-seed', type=int, default=123, help='Random seed')
+    parser.add_argument('--random-seed',
+                        type=int,
+                        default=123,
+                        help='Random seed')
     args = parser.parse_args()
     return args
+
 
 def init(args):
     np.set_printoptions(precision=4, suppress=True)
@@ -59,7 +70,9 @@ def init(args):
     np.random.seed(args.random_seed)
     torch.manual_seed(args.random_seed)
     intrinsics = np.array(args.intrinsics)
-    helper = PointCloudHelper(args.all_points_num, intrin=intrinsics, img_size=(args.input_h, args.input_w))
+    helper = PointCloudHelper(args.all_points_num,
+                              intrin=intrinsics,
+                              img_size=(args.input_h, args.input_w))
     localnet = PointMultiGraspNet(12,
                                   args.anchor_num**2,
                                   anchor_w=args.anchor_w,
@@ -83,6 +96,7 @@ def init(args):
     localnet.eval()
 
     return localnet, anchors, helper
+
 
 def get_group_pc(pc: torch.Tensor,
                  local_centers,
@@ -181,7 +195,9 @@ def get_group_pc(pc: torch.Tensor,
 def inference(args, localnet, pc_group):
 
     if pc_group.shape[1] != args.group_num:
-        print(f'input group shape == {pc_group.shape}, please sample to 512 point')
+        print(
+            f'input group shape == {pc_group.shape}, please sample to 512 point'
+        )
 
     random_width = np.array([0.08, 0.10, 0.12])
     random_z_offset = np.array([-10, 0, 20])
@@ -206,29 +222,30 @@ def inference(args, localnet, pc_group):
         theta_cls = theta_cls.detach().cpu().numpy().squeeze()
         # clamp regress offset
         theta_offset = torch.clamp(theta_offset.detach(), -0.5,
-                                0.5).cpu().numpy().squeeze()
+                                   0.5).cpu().numpy().squeeze()
         widths_reg = torch.clamp(widths_reg.detach(), -0.5,
-                                0.5).cpu().numpy().squeeze()
+                                 0.5).cpu().numpy().squeeze()
 
         # get theta
         thetas, widths_6d = get_thetas(theta_cls,
-                                    theta_offset,
-                                    widths_reg,
-                                    anchor_w=args.anchor_w)
+                                       theta_offset,
+                                       widths_reg,
+                                       anchor_w=args.anchor_w)
 
         return pred_view, offset, thetas, widths_6d
 
-def post_processing(args, view_points, pred_view, offset, thetas, widths_6d, centers_3d, anchors):
+
+def post_processing(args, view_points, pred_view, offset, thetas, widths_6d,
+                    centers_3d, anchors):
 
     # detect 6d grasp
-    pred_grasp, pred_6d_gg = detect_6d_grasp_multi(
-        thetas,
-        widths_6d,
-        pred_view,
-        offset,
-        [centers_3d], (args.input_w, args.input_h),
-        anchors,
-        k=args.local_k)
+    pred_grasp, pred_6d_gg = detect_6d_grasp_multi(thetas,
+                                                   widths_6d,
+                                                   pred_view,
+                                                   offset, [centers_3d],
+                                                   (args.input_w, args.input_h),
+                                                   anchors,
+                                                   k=args.local_k)
 
     # collision detect
     pred_gg, valid_mask = collision_detect(
@@ -241,9 +258,8 @@ def post_processing(args, view_points, pred_view, offset, thetas, widths_6d, cen
     gg = GraspNetGraspGroup()
     for idx_g, pred_g in enumerate(pred_gg):
         g = GraspNetGrasp(pred_g.score, pred_g.width,
-                        pred_g.height, pred_g.depth,
-                        pred_g.rotation.reshape(9, ),
-                        pred_g.translation, -1)
+                          pred_g.height, pred_g.depth,
+                          pred_g.rotation.reshape(9, ), pred_g.translation, -1)
         gg.add(g)
 
     gg = gg.nms(0.03, 30 / 180 * np.pi)
@@ -263,8 +279,7 @@ def post_processing(args, view_points, pred_view, offset, thetas, widths_6d, cen
     # cloud[:, 0] += 0.8
     vispc = o3d.geometry.PointCloud()
     vispc.points = o3d.utility.Vector3dVector(cloud)
-    o3d.visualization.draw_geometries([vispc] +
-                                    grasp_geo)
+    o3d.visualization.draw_geometries([vispc] + grasp_geo)
 
     return pred_gg
 

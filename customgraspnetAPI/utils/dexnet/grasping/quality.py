@@ -59,6 +59,7 @@ cvx.solvers.options['show_progress'] = False
 
 class PointGraspMetrics3D:
     """Class to wrap functions for quasistatic point grasp quality metrics."""
+
     @staticmethod
     def grasp_quality(grasp, obj, params, contacts=None, vis=False):
         """Computes the quality of a two-finger point grasps on a given object

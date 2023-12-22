@@ -10,6 +10,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torch.utils.data
 from matplotlib import pyplot as plt
+from models.anchornet import AnchorGraspNet
 from numba import njit
 from PIL import Image
 from scipy.ndimage import gaussian_filter
@@ -20,16 +21,15 @@ from dataset.config import camera, get_camera_intrinsic
 from dataset.evaluation import detect_2d_grasp, select_2d_center
 from dataset.grasp import RectGraspGroup
 from dataset.graspnet_dataset import GraspnetPointDataset
-from dataset.pc_dataset_tools import (data_process, get_center_group_label,
-                                      get_local_patches, center2dtopc)
-from models.anchornet import AnchorGraspNet
+from dataset.pc_dataset_tools import (center2dtopc, data_process,
+                                      get_center_group_label, get_local_patches)
 from train_utils import *
 
 use_objmask = False
 with_pc = False
 gripper_width = 0.10
 alpha = 0.01
-beta = 2.0 # (1 - beta, 1 + beta)
+beta = 2.0  # (1 - beta, 1 + beta)
 
 parser = argparse.ArgumentParser()
 
@@ -181,7 +181,8 @@ def process(epoch, train_data: torch.utils.data.DataLoader, args):
         # set rect_gg offset to random.rand -0.02~0.02
         # set rect_gg width to random.rand 0.06~0.12
         rect_gg = RectGraspGroup(centers=centers,
-                                 depths=1000 * alpha * (2 * np.random.rand(args.center_num) - 1))
+                                 depths=1000 * alpha *
+                                 (2 * np.random.rand(args.center_num) - 1))
         random_grasp_widths = beta * (np.random.rand(args.center_num) + 1)
 
         rect_ggs = [rect_gg]
@@ -210,8 +211,7 @@ def process(epoch, train_data: torch.utils.data.DataLoader, args):
             valid_local_centers, valid_depth_masks = center2dtopc(
                 rect_ggs,
                 args.center_num,
-                depths.cuda(),
-                (args.input_w, args.input_h),
+                depths.cuda(), (args.input_w, args.input_h),
                 append_random_center=False,
                 is_training=False)
             random_grasp_widths_mask = random_grasp_widths[valid_depth_masks]
@@ -333,12 +333,11 @@ def process(epoch, train_data: torch.utils.data.DataLoader, args):
                 # full_pcs_ori=full_pc_group_ori,
                 grasps=cur_grasps)
         else:
-            np.savez(
-                file_path,
-                centers=valid_local_centers[0].cpu().numpy().astype(np.float32),
-                patches=local_patches.astype(np.float16),
-                grasps=cur_grasps)
-            
+            np.savez(file_path,
+                     centers=valid_local_centers[0].cpu().numpy().astype(
+                         np.float32),
+                     patches=local_patches.astype(np.float16),
+                     grasps=cur_grasps)
 
 
 def seed_worker(worker_id):

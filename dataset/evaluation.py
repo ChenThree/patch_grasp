@@ -52,8 +52,12 @@ def anchor_output_process(loc_map,
 
 
 @njit(fastmath=True)
-def get_thetas_widths(theta_cls, theta_offset, width_reg, anchor_w,
-                      rotation_num, centers=None):
+def get_thetas_widths(theta_cls,
+                      theta_offset,
+                      width_reg,
+                      anchor_w,
+                      rotation_num,
+                      centers=None):
     thetas = np.zeros((0, ))
     widths_6d = np.zeros((0, ))
     center_num = theta_cls.shape[0]
@@ -72,8 +76,8 @@ def get_thetas_widths(theta_cls, theta_offset, width_reg, anchor_w,
             w = anchor_w * np.exp(dw) / 1e3
             # using norm space
             if centers is not None:
-               w *= centers[i, 2]
-            
+                w *= centers[i, 2]
+
             widths_6d = np.hstack((widths_6d, np.array([w])))
 
     return thetas, widths_6d

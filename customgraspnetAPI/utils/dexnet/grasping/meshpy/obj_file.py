@@ -18,6 +18,7 @@ class ObjFile(object):
     filepath : :obj:`str`
         The full path to the .obj file associated with this reader/writer.
     """
+
     def __init__(self, filepath):
         """Construct and initialize a .obj file reader and writer.
 

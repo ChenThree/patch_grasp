@@ -38,4 +38,3 @@ CUDA_VISIBLE_DEVICES=0 python train_graspnet_local.py \
 --description 'graspnet_patch_adapt_0.5xsmall_realsense' \
 --hggd-checkpoint './logs/checkpoint/graspnet_hggd_realsense' \
 --checkpoint './logs/230913_152306_graspnet_pointmlp_realsense/epoch_11_acc_0.911_cover_0.752'
-

@@ -115,6 +115,7 @@ class GraspableObject3D(GraspableObject):
     convex_pieces : :obj:`list` of :obj:`Mesh3D`
         convex decomposition of the object geom for collision checking
     """
+
     def __init__(self,
                  sdf,
                  mesh,

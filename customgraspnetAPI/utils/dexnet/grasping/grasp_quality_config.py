@@ -187,6 +187,7 @@ class RobustQuasiStaticGraspQualityConfig(GraspQualityConfig):
 class GraspQualityConfigFactory:
     """Helper class to automatically create grasp quality configurations of
     different types."""
+
     @staticmethod
     def create_config(config):
         """Automatically create a quality config from a dictionary.

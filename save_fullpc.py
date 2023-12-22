@@ -11,8 +11,8 @@ from matplotlib import pyplot as plt
 from pytorch3d.ops import sample_farthest_points
 from tqdm import tqdm
 
-from dataset.config import get_camera_intrinsic
 from customgraspnetAPI import GraspNet
+from dataset.config import get_camera_intrinsic
 
 graspnet_root = '/ssd/graspnet'  # ROOT PATH FOR GRASPNET
 output_path = '/data/graspnet_fullpc_singleview_kinect'

@@ -11,6 +11,7 @@ from . import trans3d
 
 
 class Pose:
+
     def __init__(self, id, x, y, z, alpha, beta, gamma):
         self.id = id
         self.x = x

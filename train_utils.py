@@ -13,12 +13,12 @@ import torch.multiprocessing as mp
 import torch.nn as nn
 import torch.optim as optim
 from matplotlib import pyplot as plt
+from models.losses import compute_theta_width_loss
 from torchsummary import summary
 
+from customgraspnetAPI import Grasp, GraspGroup, GraspNetEval
 from dataset.collision_detector import ModelFreeCollisionDetector
 from dataset.evaluation import anchor_output_process
-from models.losses import compute_theta_width_loss
-from customgraspnetAPI import Grasp, GraspGroup, GraspNetEval
 
 eval_scale = np.linspace(0.2, 1, 5)
 
@@ -200,9 +200,10 @@ def parse_args():
     parser.add_argument('--adaptive-patch',
                         action='store_true',
                         help='whether to use adaptive local patch grid size')
-    parser.add_argument('--norm-space',
-                        action='store_true',
-                        help='whether to use normalized space to get grasp width')
+    parser.add_argument(
+        '--norm-space',
+        action='store_true',
+        help='whether to use normalized space to get grasp width')
     parser.add_argument('--all-points-num',
                         type=int,
                         default=25600,
@@ -429,9 +430,7 @@ def log_and_save(args,
         logging.info(
             f'reg: {results["losses"]["reg_loss"]:.3f}, cls: {results["losses"]["cls_loss"]:.3f}'
         )
-        logging.info(
-            f'width: {results["losses"]["width_loss"]:.3f}'
-        )
+        logging.info(f'width: {results["losses"]["width_loss"]:.3f}')
     tb.add_scalar('val_loss/multi_cls_loss', results['multi_cls_loss'], epoch)
     tb.add_scalar('val_loss/offset_loss', results['offset_loss'], epoch)
     logging.info(f'multicls_loss: {results["multi_cls_loss"]:.3f}')

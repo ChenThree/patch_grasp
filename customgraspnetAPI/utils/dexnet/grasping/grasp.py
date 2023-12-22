@@ -117,6 +117,7 @@ class PointGrasp(Grasp):
 
 class ParallelJawPtGrasp3D(PointGrasp):
     """Parallel Jaw point grasps in 3D space."""
+
     def __init__(self,
                  configuration,
                  max_grasp_depth=0,
@@ -1007,6 +1008,7 @@ class ParallelJawPtGrasp3D(PointGrasp):
     def _angle_aligned_with_stable_pose(self, stable_pose):
         """Returns the y-axis rotation angle that'd allow the current pose to
         align with stable pose."""
+
         def _argmin(f, a, b, n):
             # finds the argmax x of f(x) in the range [a, b) with n samples
             delta = (b - a) / n
@@ -1021,6 +1023,7 @@ class ParallelJawPtGrasp3D(PointGrasp):
             return min_x
 
         def _get_matrix_product_x_axis(grasp_axis, normal):
+
             def matrix_product(theta):
                 R = ParallelJawPtGrasp3D._get_rotation_matrix_y(theta)
                 grasp_axis_rotated = np.dot(R, grasp_axis)
@@ -1076,6 +1079,7 @@ class ParallelJawPtGrasp3D(PointGrasp):
     def _angle_aligned_with_table(self, table_normal):
         """Returns the y-axis rotation angle that'd allow the current pose to
         align with the table normal."""
+
         def _argmax(f, a, b, n):
             # finds the argmax x of f(x) in the range [a, b) with n samples
             delta = (b - a) / n
@@ -1090,6 +1094,7 @@ class ParallelJawPtGrasp3D(PointGrasp):
             return max_x
 
         def _get_matrix_product_x_axis(grasp_axis, normal):
+
             def matrix_product(theta):
                 R = ParallelJawPtGrasp3D._get_rotation_matrix_y(theta)
                 grasp_axis_rotated = np.dot(R, grasp_axis)
@@ -1305,6 +1310,7 @@ class ParallelJawPtGrasp3D(PointGrasp):
 
 class VacuumPoint(Grasp):
     """Defines a vacuum target point and axis in 3D space (5 DOF)"""
+
     def __init__(self, configuration, frame='object', grasp_id=None):
         center, axis = VacuumPoint.params_from_configuration(configuration)
         self._center = center

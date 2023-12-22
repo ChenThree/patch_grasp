@@ -1671,6 +1671,7 @@ class Mesh3D(object):
             A tuple representation of the segment, with the two
             endpoints arranged in lexicographical order.
         """
+
         def __init__(self, p1, p2):
             """Creates a Segment with given endpoints.
 
@@ -1761,6 +1762,7 @@ class Mesh3D(object):
         vertex_to_tri : :obj:`dict` mapping :obj:`int` (vertex indices) to 3-`tuple` of integers (triangles)
         edge_to_tri : :obj:`dict` mapping 2-`tuple` of integers (edges) to 3-`tuple` of integers (triangles)
         """
+
         def __init__(self, mesh, nodes, vertex_to_tri, edge_to_tri):
             self.mesh = mesh
             self.nodes = nodes
@@ -1769,6 +1771,7 @@ class Mesh3D(object):
 
     class _GraphVertex:
         """A directed graph vertex that links a probability to a face."""
+
         def __init__(self, probability, face):
             """Create a graph vertex with given probability and face.
 

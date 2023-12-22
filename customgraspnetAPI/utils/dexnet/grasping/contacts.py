@@ -58,6 +58,7 @@ class Contact3D(Contact):
     normal : normalized 3x1 :obj:`numpy.ndarray`
         surface normal at the contact point
     """
+
     def __init__(self, graspable, contact_point, in_direction=None):
         self.graspable_ = graspable
         self.point_ = contact_point  # in world coordinates
@@ -762,6 +763,7 @@ class SurfaceWindow:
     gauss_curvature : NxN :obj:`numpy.ndarray`
         gauss curvature at each point (function of hessian determinant)
     """
+
     def __init__(self, proj_win, grad, hess_x, hess_y, gauss_curvature):
         self.proj_win_ = proj_win
         self.grad_ = grad
