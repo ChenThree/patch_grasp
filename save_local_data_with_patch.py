@@ -22,14 +22,16 @@ from dataset.grasp import RectGraspGroup
 from dataset.graspnet_dataset import GraspnetPointDataset
 from dataset.pc_dataset_tools import (center2dtopc, data_process,
                                       get_center_group_label, get_local_patches)
-from models.anchornet import AnchorGraspNetx
+from models.anchornet import AnchorGraspNet
 from train_utils import *
 
 use_objmask = False
-with_pc = False
-gripper_width = 0.10
-alpha = 0.01
-beta = 2.0  # (1 - beta, 1 + beta)
+with_pc = True
+gripper_width = 0.07  # make -1 < log(width) < 1
+anchor_z = 20.0  # set due to data set grasp pos distribution, should be fixed
+alpha = 0.04  # norm grasp space center range in milimeter
+beta = 0.06  # patch size (beta, 2 * beta) in milimeter
+# larger -> larger perceptive region, samller -> better preserver regional features
 
 parser = argparse.ArgumentParser()
 
@@ -178,10 +180,10 @@ def process(epoch, train_data: torch.utils.data.DataLoader, args):
         # raise RuntimeError
 
         # seg local pcs
-        # set rect_gg offset to random.rand -0.02~0.02
-        # set rect_gg width to random.rand 0.06~0.12
+        # set rect_gg offset to random.rand -0.02~0.02 (old)
+        # set rect_gg width to random.rand 0.06~0.12 (old)
         rect_gg = RectGraspGroup(centers=centers,
-                                 depths=1000 * alpha *
+                                 depths=anchor_z *
                                  (2 * np.random.rand(args.center_num) - 1))
         random_grasp_widths = beta * (np.random.rand(args.center_num) + 1)
 

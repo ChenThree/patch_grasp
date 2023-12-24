@@ -234,7 +234,8 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             # get nearest grasp labels
             gg_labels, _ = get_center_group_label(valid_local_centers,
                                                   all_grasp_labels,
-                                                  args.local_grasp_num)
+                                                  args.local_grasp_num,
+                                                  dis=args.alpha)
             # get center valid stats
             total_center_num += len(gg_labels)
             for gg in gg_labels:
@@ -652,11 +653,6 @@ def run():
     logging.info(f'anchor_w: {args.anchor_w:.1f}')
     logging.info(f'grid_size: {args.grid_size}')
     logging.info(f'min_dis: {args.min_dis}')
-
-    # check norm space
-    if args.norm_space:
-        logging.info(
-            f'Use normalized grasp space, anchor_w is set to {args.anchor_w}')
 
     # Load Dataset
     logging.info('Loading Dataset...')

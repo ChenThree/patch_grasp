@@ -272,7 +272,7 @@ def compute_multicls_loss(pred,
         # loss_multi = ce_loss(pred, multi_labels)
         loss_multi = focal_loss(pred, multi_labels, thres=label_thres)
     # mask smooth l1 loss for offset
-    offset_labels /= 0.02
+    offset_labels /= args.alpha
     if regress:
         label_thres = 0
     labels_mask = (multi_labels > label_thres)[..., None]

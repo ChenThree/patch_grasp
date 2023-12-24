@@ -21,8 +21,7 @@ from dataset.graspnet_dataset import GraspnetPointDataset
 from dataset.pc_dataset_tools import (center2dtopc, data_process,
                                       get_local_patches)
 from models.anchornet import AnchorGraspNet
-from models.localgraspnet import (PatchMultiGraspNet, PointMLDecoderGraspNet,
-                                  PointMultiGraspNet)
+from models.localgraspnet import (PatchMultiGraspNet, PointMultiGraspNet)
 from train_utils import *
 
 parser = argparse.ArgumentParser()
@@ -124,12 +123,6 @@ parser.add_argument('--description',
                     help='Logging description')
 
 args = parser.parse_args()
-
-# check norm space
-if args.norm_space:
-    args.anchor_w *= 2
-    logging.info(
-        f'Use normalized grasp space, anchor_w is set to {args.anchor_w}')
 
 eps = 1e-6
 
