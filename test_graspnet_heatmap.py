@@ -61,7 +61,7 @@ parser.add_argument('--input-w', type=int, default=640)
 parser.add_argument('--sigma', type=int, default=10)
 parser.add_argument('--ratio', type=int, default=8)
 parser.add_argument('--anchor-k', type=int, default=6)
-parser.add_argument('--anchor-w', type=float, default=80.0)
+parser.add_argument('--anchor-w', type=float, default=70.0)
 parser.add_argument('--anchor-w-hggd', type=float, default=75.0)
 parser.add_argument('--min-dis', type=int, default=12)
 parser.add_argument('--anchor-z', type=float, default=20.0)
@@ -201,7 +201,7 @@ def inference():
         localnet = PatchMultiGraspNet(args.anchor_num**2,
                                       theta_k_cls=6,
                                       feat_dim=args.embed_dim,
-                                      anchor_w=80.0)
+                                      anchor_w=args.anchor_w)
     else:
         localnet = PointMultiGraspNet(args.anchor_num**2,
                                       theta_k_cls=6,
@@ -211,7 +211,7 @@ def inference():
                                       pos_blocks=[1, 1],
                                       k_neighbors=[16, 16],
                                       reducers=[4, 4],
-                                      anchor_w=80.0,
+                                      anchor_w=args.anchor_w,
                                       mode=args.mode,
                                       patch_fusion=args.patch_fusion)
 

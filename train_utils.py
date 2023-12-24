@@ -167,7 +167,7 @@ def parse_args():
                         help='The default z of the grasp depth')
     parser.add_argument('--anchor-w',
                         type=float,
-                        default=80.0,
+                        default=70.0,
                         help='The default width of the local width pred')
     parser.add_argument('--grasp-count',
                         type=int,
