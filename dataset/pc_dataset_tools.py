@@ -279,8 +279,12 @@ def process_local_data(data_list,
     for data in data_list:
         cur_patches = data['patches'] if 'patches' in data else None
         cur_centers = data['centers'] if 'centers' in data else None
-        cur_partial_pcs = data['pcs'][..., :3]
-        cur_full_pcs = data['full_pcs'][..., :3]
+        if 'pcs' in data:
+            cur_partial_pcs = data['pcs'][..., :3]
+            cur_full_pcs = data['full_pcs'][..., :3]
+        else:
+            cur_partial_pcs = None
+            cur_full_pcs = None
         cur_grasps = data['grasps']
 
         # permutate the order of points in a local region
@@ -288,7 +292,7 @@ def process_local_data(data_list,
         # cur_partial_pcs = np.take(cur_partial_pcs, permutation_idx, axis=1)
         # cur_full_pcs = np.take(cur_full_pcs, permutation_idx, axis=1)
 
-        if center_num < cur_partial_pcs.shape[0]:
+        if center_num < len(cur_grasps):
             idx = np.random.choice(range(cur_partial_pcs.shape[0]),
                                    size=center_num,
                                    replace=False)
@@ -296,8 +300,10 @@ def process_local_data(data_list,
                 cur_patches = torch.from_numpy(cur_patches[idx])
             if cur_centers is not None:
                 cur_centers = torch.from_numpy(cur_centers[idx])
-            cur_partial_pcs = torch.from_numpy(cur_partial_pcs[idx])
-            cur_full_pcs = torch.from_numpy(cur_full_pcs[idx])
+            if cur_partial_pcs is not None:
+                cur_partial_pcs = torch.from_numpy(cur_partial_pcs[idx])
+            if cur_full_pcs is not None:
+                cur_full_pcs = torch.from_numpy(cur_full_pcs[idx])
             cur_grasps = cur_grasps[idx]
 
         else:
@@ -312,22 +318,25 @@ def process_local_data(data_list,
         #                                         device='cuda') * 5e-3
 
         # filter for some data error
-        if thres > 0:
-            mask = (cur_full_pcs.max(1)[0].max(1)[0] < thres)
-            mask &= (cur_full_pcs.min(1)[0].min(1)[0] > -thres)
-            # if not mask.all():
-            #     print(f'found error data: {mask.sum()} / {len(mask)}')
-            mask = mask.cpu()
-        else:
-            mask = torch.ones((len(cur_centers), ), dtype=torch.bool)
+        if cur_full_pcs is not None:
+            if thres > 0:
+                mask = (cur_full_pcs.max(1)[0].max(1)[0] < thres)
+                mask &= (cur_full_pcs.min(1)[0].min(1)[0] > -thres)
+                # if not mask.all():
+                #     print(f'found error data: {mask.sum()} / {len(mask)}')
+                mask = mask.cpu()
+            else:
+                mask = torch.ones((len(cur_centers), ), dtype=torch.bool)
 
         if all_partial_pcs is None:
             if cur_centers is not None:
                 all_centers = cur_centers[mask].clone()
             if cur_patches is not None:
                 all_patches = cur_patches[mask].clone()
-            all_partial_pcs = cur_partial_pcs[mask].clone()
-            all_full_pcs = cur_full_pcs[mask].clone()
+            if cur_partial_pcs is not None:
+                all_partial_pcs = cur_partial_pcs[mask].clone()
+            if cur_full_pcs is not None:
+                all_full_pcs = cur_full_pcs[mask].clone()
             cur_grasps_array = np.concatenate(cur_grasps[mask], 0)
             total_labels = torch.from_numpy(cur_grasps_array)
         else:
@@ -335,9 +344,12 @@ def process_local_data(data_list,
                 all_centers = torch.cat([all_centers, cur_centers[mask]], 0)
             if cur_patches is not None:
                 all_patches = torch.cat([all_patches, cur_patches[mask]], 0)
-            all_partial_pcs = torch.concat(
-                [all_partial_pcs, cur_partial_pcs[mask]], 0)
-            all_full_pcs = torch.concat([all_full_pcs, cur_full_pcs[mask]], 0)
+            if cur_partial_pcs is not None:
+                all_partial_pcs = torch.concat(
+                    [all_partial_pcs, cur_partial_pcs[mask]], 0)
+            if cur_full_pcs is not None:
+                all_full_pcs = torch.concat([all_full_pcs, cur_full_pcs[mask]],
+                                            0)
             cur_grasps_array = np.concatenate(cur_grasps[mask], 0)
             total_labels = torch.cat(
                 [total_labels, torch.from_numpy(cur_grasps_array)], 0)
@@ -345,28 +357,30 @@ def process_local_data(data_list,
         gg_labels.extend(cur_grasps[mask])
 
     # fps if necessary
-    if all_partial_pcs.shape[1] > group_num:
-        if mode == 'fps':
-            all_partial_pcs, _ = sample_farthest_points(all_partial_pcs,
-                                                        K=group_num,
-                                                        random_start_point=True)
-            if sample_fullpc:
-                all_full_pcs, _ = sample_farthest_points(
-                    all_full_pcs, K=group_num, random_start_point=True)
-        elif mode == 'random':
-            idxs = fast_sample(all_partial_pcs.shape[1], group_num)
-            all_partial_pcs = all_partial_pcs[:, idxs]
-            if sample_fullpc:
-                all_full_pcs = all_full_pcs[:, idxs]
-        else:
-            raise NotImplementedError(f'Sample mode {mode} not found!')
+    if all_partial_pcs is not None:
+        if all_partial_pcs.shape[1] > group_num:
+            if mode == 'fps':
+                all_partial_pcs, _ = sample_farthest_points(
+                    all_partial_pcs, K=group_num, random_start_point=True)
+                if sample_fullpc:
+                    all_full_pcs, _ = sample_farthest_points(
+                        all_full_pcs, K=group_num, random_start_point=True)
+            elif mode == 'random':
+                idxs = fast_sample(all_partial_pcs.shape[1], group_num)
+                all_partial_pcs = all_partial_pcs[:, idxs]
+                if sample_fullpc:
+                    all_full_pcs = all_full_pcs[:, idxs]
+            else:
+                raise NotImplementedError(f'Sample mode {mode} not found!')
 
     all_centers = all_centers.to(
         'cuda', torch.float32) if all_centers is not None else None
     all_patches = all_patches.to(
         'cuda', torch.float32) if all_patches is not None else None
-    all_partial_pcs = all_partial_pcs.to('cuda', torch.float32)
-    all_full_pcs = all_full_pcs.to('cuda', torch.float32)
+    if cur_partial_pcs is not None:
+        all_partial_pcs = all_partial_pcs.to('cuda', torch.float32)
+    if cur_full_pcs is not None:
+        all_full_pcs = all_full_pcs.to('cuda', torch.float32)
     if aug:
         raise NotImplementedError
     return all_centers, all_patches, all_partial_pcs, all_full_pcs, gg_labels, total_labels

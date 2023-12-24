@@ -52,12 +52,8 @@ def anchor_output_process(loc_map,
 
 
 @njit(fastmath=True)
-def get_thetas_widths(theta_cls,
-                      theta_offset,
-                      width_reg,
-                      anchor_w,
-                      rotation_num,
-                      centers=None):
+def get_thetas_widths(theta_cls, theta_offset, width_reg, anchor_w,
+                      rotation_num):
     thetas = np.zeros((0, ))
     widths_6d = np.zeros((0, ))
     center_num = theta_cls.shape[0]
@@ -71,19 +67,16 @@ def get_thetas_widths(theta_cls,
             anchor_step = theta_range / anchor_k
             theta = anchor_step * (anchor_cls + da + 0.5) - theta_range / 2
             thetas = np.hstack((thetas, np.array([theta])))
-
+            # normalize
             dw = width_reg[i, anchor_cls]
             w = anchor_w * np.exp(dw) / 1e3
-            # using norm space
-            if centers is not None:
-                w *= centers[i, 2]
 
             widths_6d = np.hstack((widths_6d, np.array([w])))
 
     return thetas, widths_6d
 
 
-@njit
+@njit(fastmath=True)
 def faster_detect_2d(loc_map, local_max, anchor_clss, grid_points, theta_offset,
                      depth_offset, width_offset, rotation_num, anchor_k,
                      anchor_w, anchor_z, grasp_nms, center_num):
@@ -129,7 +122,7 @@ def faster_detect_2d(loc_map, local_max, anchor_clss, grid_points, theta_offset,
     return centers, widths, depths, scores, thetas
 
 
-@njit
+@njit(fastmath=True)
 def center_nms(local_max, grasp_nms, center_num):
     centers = np.zeros((0, 2))
     for i in range(len(local_max)):
@@ -217,103 +210,7 @@ def detect_2d_grasp(loc_map,
     return grasps
 
 
-@njit
-def faster_detect_6d_incenters(pred_gammas, pred_betas, offset, scores,
-                               local_centers, anchor_idxs, thetas, widths, k,
-                               intrinsics):
-    valid_center_num = pred_gammas.shape[0]
-    pred_grasp = np.zeros((valid_center_num, k, 8))
-    center_2ds = np.zeros((valid_center_num, k, 2))
-    center_depths = np.zeros((
-        valid_center_num,
-        k,
-    ))
-    cur_grasp = np.zeros((k, 8))
-    cur_offsets = np.zeros((k, 3))
-    cur_center_2ds = np.zeros((k, 2))
-    for i in range(len(pred_gammas)):
-        for j in range(k):
-            cur_offsets[j] = offset[i, anchor_idxs[i, j]]
-        # pred grasp: x,y,z,theta,gamma,beta,width
-        cur_centers = local_centers[i] + cur_offsets
-        cur_grasp[:, :3] = cur_centers
-        cur_grasp[:, 3] = np.repeat(thetas[i], k)
-        cur_grasp[:, 4] = pred_gammas[i]
-        cur_grasp[:, 5] = pred_betas[i]
-        cur_grasp[:, 6] = np.repeat(widths[i], k)
-        cur_grasp[:, 7] = scores[i]
-
-        pred_grasp[i] = cur_grasp.copy()
-        # cal 2d centers after offset
-        fx, fy = intrinsics[0, 0], intrinsics[1, 1]
-        cx, cy = intrinsics[0, 2], intrinsics[1, 2]
-
-        cur_center_2ds[:, 0] = cur_centers[:, 0] / cur_centers[:, 2] * fx + cx
-        cur_center_2ds[:, 1] = cur_centers[:, 1] / cur_centers[:, 2] * fy + cy
-        # update center info for generating RectGraspGroup
-        center_2ds[i] = cur_center_2ds.copy()
-        center_depths[i] = cur_centers[:, 2].copy() * 1e3
-    return pred_grasp, center_2ds, center_depths
-
-
-def detect_6d_grasp_incenters(thetas,
-                              widths_6d,
-                              pred_view: torch.Tensor,
-                              offset: torch.Tensor,
-                              valid_center_list: List,
-                              anchors,
-                              k=5):
-    # pre-process
-    anchor_num = len(anchors['gamma'])
-    pred_view = torch.sigmoid(pred_view)
-    offset = 0.02 * torch.clip(offset, -1, 1)
-    # select top-k every row
-    scores, anchor_idxs = torch.topk(pred_view, k, 1)
-    local_centers = valid_center_list[0]
-    offset = offset.cpu().numpy()
-    scores = scores.cpu().numpy()
-    anchor_idxs = anchor_idxs.cpu().numpy()
-    # split anchor to gamma and beta
-    gamma_idxs = (anchor_idxs % anchor_num).flatten()
-    beta_idxs = (anchor_idxs // anchor_num).flatten()
-    norm_gammas = anchors['gamma'][gamma_idxs].cpu().numpy().reshape(
-        anchor_idxs.shape)
-    norm_betas = anchors['beta'][beta_idxs].cpu().numpy().reshape(
-        anchor_idxs.shape)
-    # make back to [-pi / 2, pi / 2]
-    pred_gammas = norm_gammas * torch.pi / 2
-    pred_betas = norm_betas * torch.pi / 2
-    # get offset
-    intrinsics = get_camera_intrinsic()
-    pred_grasp, center_2ds, center_depths = faster_detect_6d_incenters(
-        pred_gammas, pred_betas, offset, scores, local_centers, anchor_idxs,
-        thetas, widths_6d, k, intrinsics)
-    # print(pred_grasp.shape, center_2ds.shape, center_depths.shape) # pred_grasp (valid_center_num, local_k, 8)
-    # filter by gamma
-    # gamma_mask = (abs(pred_grasp[:, 4]) < torch.pi / 3).reshape(-1)
-    # pred_grasp = pred_grasp[gamma_mask]
-    # center_2ds = center_2ds[gamma_mask]
-    # center_depths = center_depths[gamma_mask]
-
-    if len(pred_grasp) > 0:
-        pred_6d_ggs = []
-        for i in range(len(pred_grasp)):
-            rotations = get_rotation(pred_grasp[i, :, 3], pred_grasp[i, :, 4],
-                                     pred_grasp[i, :, 5])
-            pred_6d_ggs.append(
-                GraspGroup(translations=pred_grasp[i, :, :3],
-                           rotations=rotations,
-                           widths=pred_grasp[i, :, 6],
-                           depths=0.02 * np.ones(pred_grasp.shape[1], ),
-                           scores=pred_grasp[i, :, 7],
-                           heights=0.02 * np.ones(pred_grasp.shape[1], )))
-    else:
-        pred_6d_ggs = [GraspGroup()]
-
-    return pred_grasp, pred_6d_ggs
-
-
-@njit
+@njit(fastmath=True)
 def faster_detect_6d(pred_gammas, pred_betas, offset, scores, local_centers,
                      anchor_idxs, thetas, widths, k, intrinsics):
     pred_grasp = np.zeros((0, 8))
@@ -378,18 +275,18 @@ def get_rotation(thetas, gammas, betas):
 
 def detect_6d_grasp_multi(thetas,
                           widths_6d,
-                          pred_view: torch.Tensor,
+                          pred: torch.Tensor,
                           offset: torch.Tensor,
                           valid_center_list: List,
-                          output_size,
                           anchors,
+                          alpha=0.02,
                           k=5):
     # pre-process
     anchor_num = len(anchors['gamma'])
-    pred_view = torch.sigmoid(pred_view)
-    offset = 0.02 * torch.clip(offset, -1, 1)
+    pred = torch.sigmoid(pred)
+    offset = alpha * torch.clip(offset, -1, 1)
     # select top-k every row
-    scores, anchor_idxs = torch.topk(pred_view, k, 1)
+    scores, anchor_idxs = torch.topk(pred, k, 1)
     local_centers = valid_center_list[0].cpu().numpy()
     offset = offset.cpu().numpy()
     scores = scores.cpu().numpy()
@@ -423,7 +320,7 @@ def detect_6d_grasp_multi(thetas,
         pred_6d_gg = GraspGroup(translations=pred_grasp[:, :3],
                                 rotations=rotations,
                                 widths=pred_grasp[:, 6],
-                                depths=0.02 * np.ones(pred_grasp.shape[0], ),
+                                depths=alpha * np.ones(pred_grasp.shape[0], ),
                                 scores=pred_grasp[:, 7],
                                 heights=0.02 * np.ones(pred_grasp.shape[0], ))
     else:
