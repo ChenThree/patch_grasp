@@ -243,7 +243,7 @@ class GraspDataset:
                 # clip to avoid exceeding anchor range
                 theta = np.clip(rect_g.theta, -theta_range / 2 + 1e-8,
                                 theta_range / 2 - 1e-8)
-                g_pos, delta_theta = divmod(theta + theta_range / 2,
+                g_pos, delta_theta = np.divmod(theta + theta_range / 2,
                                             anchor_step)
                 theta_offset = delta_theta / anchor_step - 0.5
                 # set, not add
@@ -282,7 +282,7 @@ class GraspDataset:
                 # clip to avoid exceeding anchor range
                 theta = np.clip(rect_g.theta, -theta_range / 2 + 1e-8,
                                 theta_range / 2 - 1e-8)
-                g_pos, delta_theta = divmod(theta + theta_range / 2,
+                g_pos, delta_theta = np.divmod(theta + theta_range / 2,
                                             anchor_step)
                 theta_offset = delta_theta / anchor_step - 0.5
                 # add, not set
