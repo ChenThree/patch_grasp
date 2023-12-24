@@ -212,7 +212,7 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             if args.norm_space:
                 # grid size in real = 2 * augmented_width
                 # grid size in pixel = 2 * fx * augmented_width / center_depth
-                local_patches /= args.anchor_w / 1e3
+                local_patches[..., 3:] /= args.anchor_w / 1e3
 
             # get data time
             time_data += time() - start
