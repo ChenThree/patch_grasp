@@ -297,14 +297,14 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                 # plt.show()
 
             rect_gg.thetas = thetas
-            pred_grasp, pred_6d_gg = detect_6d_grasp_multi(
-                thetas,
-                widths_6d,
-                pred,
-                offset,
-                valid_local_centers, (args.input_w, args.input_h),
-                anchors,
-                k=args.local_k)
+            pred_grasp, pred_6d_gg = detect_6d_grasp_multi(thetas,
+                                                           widths_6d,
+                                                           pred,
+                                                           offset,
+                                                           valid_local_centers,
+                                                           anchors,
+                                                           alpha=args.alpha,
+                                                           k=args.local_k)
             pred_grasp = torch.from_numpy(pred_grasp).to(device='cuda',
                                                          dtype=torch.float32)
 

@@ -87,6 +87,10 @@ parser.add_argument('--adaptive-patch',
 parser.add_argument('--norm-space',
                     action='store_true',
                     help='whether to use normalized space to get grasp width')
+parser.add_argument('--alpha',
+                    type=float,
+                    default=0.02,
+                    help='grasp center crop range')
 
 # pc
 parser.add_argument('--mode',
@@ -434,6 +438,12 @@ def inference():
                 else:
                     local_patches = None
 
+                # norm space
+                if args.norm_space and local_patches is not None:
+                    # grid size in real = 2 * augmented_width
+                    # grid size in pixel = 2 * fx * augmented_width / center_depth
+                    local_patches /= args.anchor_w / 1e3
+
                 # get gamma and beta classification result
                 if args.patch_only:
                     _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
@@ -454,14 +464,11 @@ def inference():
                 width_reg = width_reg.detach().cpu().numpy().squeeze()
 
                 # get theta
-                thetas, widths_6d = get_thetas_widths(
-                    theta_cls,
-                    theta_offset,
-                    width_reg,
-                    anchor_w=args.anchor_w,
-                    centers=valid_local_centers[0].cpu().numpy()
-                    if args.norm_space else None,
-                    rotation_num=1)
+                thetas, widths_6d = get_thetas_widths(theta_cls,
+                                                      theta_offset,
+                                                      width_reg,
+                                                      anchor_w=args.anchor_w,
+                                                      rotation_num=1)
 
                 # detect 6d grasp from 2d output and 6d output
                 pred_grasp, pred_6d_gg = detect_6d_grasp_multi(
@@ -469,8 +476,9 @@ def inference():
                     widths_6d,
                     pred,
                     offset,
-                    valid_local_centers, (args.input_w, args.input_h),
+                    valid_local_centers,
                     anchors,
+                    alpha=args.alpha,
                     k=args.local_k)
 
                 # pred_grasp = torch.from_numpy(pred_grasp).cuda()

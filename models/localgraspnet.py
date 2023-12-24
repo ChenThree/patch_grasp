@@ -35,17 +35,31 @@ class LinearLNReLU(nn.Sequential):
         self.append(nn.ReLU(inplace=True))
 
 
-class ResMLP(nn.Module):
+class FusionMLP(nn.Module):
 
-    def __init__(self, in_dim, out_dim, expand=0.25) -> None:
+    def __init__(self, in_dim1, in_dim2, out_dim) -> None:
         super().__init__()
-        neck_dim = int(expand * out_dim)
-        self.net = nn.Sequential(LinearLNReLU(in_dim, neck_dim),
-                                 nn.Linear(neck_dim, out_dim),
-                                 nn.LayerNorm(out_dim))
+        self.net1 = nn.Sequential(nn.Linear(in_dim1, out_dim),
+                                  nn.LayerNorm(out_dim))
+        self.net2 = nn.Sequential(nn.Linear(in_dim2, out_dim),
+                                  nn.LayerNorm(out_dim))
 
     def forward(self, x1, x2):
-        return F.relu(x1 + self.net(x2), True)
+        return F.relu(self.net1(x1) + self.net2(x2), True)
+
+
+@torch.no_grad()
+def get_grasp_infos(theta_cls, theta_offset, width_reg):
+    # get anchor position
+    anchors = theta_cls.sigmoid().clip(eps, 1 - eps).max(1)[1]  # (B, 1)
+    anchors = anchors.unsqueeze(1)
+    da = torch.gather(theta_offset.clip(-0.5, 0.5), dim=1, index=anchors)
+    dw = torch.gather(width_reg.clip(-0.5, 0.5), dim=1, index=anchors)
+    # get w
+    w = torch.exp(dw)
+    # get theta
+    theta = torch.pi / 6 * (anchors + da + 0.5) - torch.pi / 2
+    return torch.cat([theta, w], 1)
 
 
 class PointMultiGraspNet(nn.Module):
@@ -198,7 +212,8 @@ class PatchMultiGraspNet(nn.Module):
                  dropout_p=0.2,
                  mode='resnet',
                  model_type='small',
-                 xyz_mode=None):
+                 xyz_mode=None,
+                 use_info=False):
         super().__init__()
         self.anchor_w = anchor_w
         self.theta_k_cls = theta_k_cls
@@ -206,6 +221,8 @@ class PatchMultiGraspNet(nn.Module):
         self.dropout_p = dropout_p
         self.mode = mode
         self.xyz_mode = mode
+        self.use_info = use_info
+        logging.info(f'Localnet use_info is set to {use_info}')
         if xyz_mode == 'pos_encode':
             self.embed_dim = 24
             self.patch_dim = self.embed_dim + 6
@@ -330,7 +347,7 @@ class PatchMultiGraspNet(nn.Module):
         else:
             raise NotImplementedError
 
-        neck_dim = 256
+        info_dim, neck_dim = 2, 256
         self.width_reg = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
                                        nn.Dropout(dropout_p),
                                        nn.Linear(neck_dim, theta_k_cls))
@@ -340,6 +357,8 @@ class PatchMultiGraspNet(nn.Module):
         self.theta_offset = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
                                           nn.Dropout(dropout_p),
                                           nn.Linear(neck_dim, theta_k_cls))
+        if self.use_info:
+            self.info_layer = FusionMLP(feat_dim, info_dim, feat_dim)
         self.anchor_cls = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
                                         nn.Dropout(dropout_p),
                                         nn.Linear(neck_dim, k_cls))
@@ -389,6 +408,9 @@ class PatchMultiGraspNet(nn.Module):
         theta_offset = self.theta_offset(f)
         width_reg = self.width_reg(f)
         # get anchors, offset and z_offset
+        if self.use_info:
+            info = get_grasp_infos(theta_cls, theta_offset, width_reg)
+            f = self.info_layer(f, info)
         pred = self.anchor_cls(f)
         offset = self.offset_reg(f).view(-1, self.k_cls, 3)
 
