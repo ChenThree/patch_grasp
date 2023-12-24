@@ -162,7 +162,7 @@ def compute_theta_width_loss(pred_theta_cls,
             # clip to avoid exceeding anchor range
             theta = np.clip(theta_label, -theta_range / 2 + eps,
                             theta_range / 2 - eps)
-            g_pos, delta_theta = divmod(theta + theta_range / 2, anchor_step)
+            g_pos, delta_theta = np.divmod(theta + theta_range / 2, anchor_step)
             theta_offset = delta_theta / anchor_step - 0.5
             g_pos = g_pos.astype(np.int64)  # (graspnum,)
 
@@ -286,7 +286,7 @@ def compute_multicls_loss(pred,
     return loss_multi, loss_offset * args.offset_coef
 
 
-@njit(fastmath=True)
+@njit
 def faster_get_local_labels(eulers,
                             thetas,
                             label_eulers,
