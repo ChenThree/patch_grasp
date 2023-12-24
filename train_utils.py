@@ -89,6 +89,10 @@ def parse_args():
                         type=int,
                         default=64,
                         help='local patch grid size')
+    parser.add_argument('--alpha',
+                        type=float,
+                        default=0.02,
+                        help='grasp center crop range')
 
     # Dataset
     parser.add_argument('--scene-l',
