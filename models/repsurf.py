@@ -12,12 +12,13 @@ class RepSurf(nn.Module):
 
     def __init__(self,
                  dim=8,
-                 check_zeros=False,
-                 polar_mode=None,
+                 check_zeros=True,
+                 polar_mode='xyz',
                  reduce='mean') -> None:
         super().__init__()
         self.dim = dim
         self.check_zeros = check_zeros
+        assert polar_mode in ['xyz', 'centroid']
         self.polar_mode = polar_mode
         self.reduce = reduce
         self.surf_dim = 7 + 3 * (polar_mode == 'centroid')
@@ -33,12 +34,13 @@ class RepSurf(nn.Module):
         # check zero neighbors
         if self.check_zeros:
             invalid_mask = (neighbors == 0).all(1, keepdim=True)  # [B,1,9,N]
-            neighbors += neighbors[:, :, 4:5] * invalid_mask
+            neighbors += neighbors[:, :, 4:
+                                   5] * invalid_mask  # set the same as center point
         # get pairs and centroids
         edges = neighbors[:, :, self.indexs] - neighbors[:, :, 4:5]
         edges = edges.unsqueeze(2)  # [B,3,1,K,N]
         pairs = torch.cat([edges, edges.roll(-1, -2)], dim=2)  # [B,3,2,K,N]
-        centroids = pairs.mean(2)  # [B,3,K,N]
+        centroids = xyzs.view(B, C, 1, H * W) + pairs.mean(2)  # [B,3,K,N]
         # get normals and position
         normals = torch.cross(pairs[:, :, 0], pairs[:, :, 1],
                               dim=1)  # [B,3,K,N]
