@@ -295,12 +295,13 @@ def detect_6d_grasp_multi(thetas,
                           offset: torch.Tensor,
                           valid_center_list: List,
                           anchors,
+                          anchor_w=70.0,
                           alpha=0.02,
                           k=5):
     # pre-process
     anchor_num = len(anchors['gamma'])
     pred = torch.sigmoid(pred)
-    offset = alpha * torch.clip(offset, -1, 1)
+    offset = alpha * torch.clip(offset, -1, 1) * anchor_w / 70.0
     # select top-k every row
     scores, anchor_idxs = torch.topk(pred, k, 1)
     local_centers = valid_center_list[0].cpu().numpy()

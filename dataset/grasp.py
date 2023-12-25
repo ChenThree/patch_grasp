@@ -9,6 +9,9 @@ import numpy as np
 import open3d as o3d
 from skimage.draw import polygon
 
+from customgraspnetAPI.grasp import Grasp as GraspNetGrasp
+from customgraspnetAPI.grasp import GraspGroup as GraspNetGraspGroup
+
 from .config import get_camera_intrinsic
 from .graspnet_utils import (get_2d_key_points, get_6d_key_points,
                              key_point_2_rotation, pixel_depth_2_points,
@@ -400,6 +403,28 @@ class GraspGroup():
     def sort(self):
         return GraspGroup.from_list(
             sorted(self, key=lambda x: x.score, reverse=True))
+
+    def nms(self):
+        # use graspnetAPI to nms
+        gg = GraspNetGraspGroup()
+        for g in self:
+            g = GraspNetGrasp(
+                g.score,
+                g.width,
+                g.height,
+                g.depth,
+                g.rotation.reshape((9, )),
+                g.translation,
+                -1,
+            )
+            gg.add(g)
+        gg = gg.nms(0.03, 60 / 180 * np.pi)
+        return GraspGroup(translations=gg.translations,
+                          rotations=gg.rotation_matrices,
+                          heights=gg.heights,
+                          widths=gg.widths,
+                          depths=gg.depths,
+                          scores=gg.scores)
 
 
 class RectGrasp():
