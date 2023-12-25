@@ -170,7 +170,7 @@ class ResNet(nn.Module):
                           out_channels=self.in_channels,
                           kernel_size=5,
                           stride=1,
-                          padding=3,
+                          padding=2,
                           bias=False), nn.BatchNorm2d(self.in_channels),
                 nn.LeakyReLU(inplace=True))
 
