@@ -8,13 +8,14 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
 from tqdm import tqdm
+from thop import clever_format, profile
 
 from customgraspnetAPI import Grasp as GraspNetGrasp
 from customgraspnetAPI import GraspGroup as GraspNetGraspGroup
 from customgraspnetAPI import GraspNetEval
 from dataset.config import camera, get_camera_intrinsic
 from dataset.evaluation import (anchor_output_process, collision_detect,
-                                detect_2d_grasp, detect_6d_grasp_multi,
+                                sample_2d_centers, detect_6d_grasp_multi,
                                 get_thetas_widths)
 from dataset.grasp import GraspGroup as OurGraspGroup
 from dataset.graspnet_dataset import GraspnetPointDataset
@@ -51,7 +52,7 @@ parser.add_argument('--local-data-path',
                     default='/data1/robotics/local_data',
                     help='Path to local data dataset')
 
-# 2d
+# hggd
 parser.add_argument('--feature-dim',
                     type=int,
                     default=128,
@@ -61,14 +62,35 @@ parser.add_argument('--input-w', type=int, default=640)
 parser.add_argument('--sigma', type=int, default=10)
 parser.add_argument('--ratio', type=int, default=8)
 parser.add_argument('--anchor-k', type=int, default=6)
-parser.add_argument('--anchor-w', type=float, default=70.0)
 parser.add_argument('--anchor-w-hggd', type=float, default=75.0)
-parser.add_argument('--min-dis', type=int, default=12)
 parser.add_argument('--anchor-z', type=float, default=20.0)
-parser.add_argument('--grid-size', type=int, default=8)
+parser.add_argument('--min-dis', type=int, default=12)
+parser.add_argument('--grid-size', type=int, default=12)
 parser.add_argument('--loc-a', type=float, default=1)
 parser.add_argument('--reg-b', type=float, default=5)
 parser.add_argument('--cls-c', type=float, default=1)
+
+# net
+parser.add_argument('--mode',
+                    type=str,
+                    default='resnet',
+                    help='Network backbone mode')
+parser.add_argument('--model-type',
+                    type=str,
+                    default='small',
+                    help='Network backbone size')
+parser.add_argument('--xyz-mode',
+                    type=str,
+                    default=None,
+                    help='Network xyz infomation conat mode')
+parser.add_argument('--embed-dim', type=int)
+parser.add_argument('--use-fullpc', action='store_true')
+parser.add_argument('--use-patchpc', action='store_true')
+parser.add_argument('--use-info',
+                    action='store_true',
+                    help='wheter use patch-pc to train')
+parser.add_argument('--anchor-w', type=float, default=70.0)
+parser.add_argument('--anchor-num', type=int)
 
 # patch
 parser.add_argument('--patch-only',
@@ -93,14 +115,6 @@ parser.add_argument('--alpha',
                     help='grasp center crop range')
 
 # pc
-parser.add_argument('--mode',
-                    type=str,
-                    default='pointmlp',
-                    help='Network backbone mode')
-parser.add_argument('--embed-dim', type=int)
-parser.add_argument('--use-fullpc', action='store_true')
-parser.add_argument('--use-patchpc', action='store_true')
-parser.add_argument('--anchor-num', type=int)
 parser.add_argument('--all-points-num', type=int, default=25600)
 parser.add_argument('--center-num', type=int)
 parser.add_argument('--group-num', type=int, default=512)
@@ -201,7 +215,15 @@ def inference():
         localnet = PatchMultiGraspNet(args.anchor_num**2,
                                       theta_k_cls=6,
                                       feat_dim=args.embed_dim,
-                                      anchor_w=args.anchor_w)
+                                      anchor_w=args.anchor_w,
+                                      mode=args.mode,
+                                      model_type=args.model_type,
+                                      xyz_mode=args.xyz_mode,
+                                      use_info=args.use_info)
+        x = torch.randn((48, 64, 64, 6), device='cuda')
+        macs, params = clever_format(profile(localnet.cuda(), inputs=(x, )),
+                                     '%.3f')
+        logging.info(f'macs == {macs}  params == {params}')
     else:
         localnet = PointMultiGraspNet(args.anchor_num**2,
                                       theta_k_cls=6,
@@ -232,7 +254,7 @@ def inference():
     heatmap_check_point = torch.load(args.heatmap_checkpoint_path)
     check_point = torch.load(args.checkpoint_path)
     anchornet.load_state_dict(heatmap_check_point['anchor'])
-    localnet.load_state_dict(check_point['local'], strict=False)
+    localnet.load_state_dict(check_point['local'])
 
     # load checkpoint
     basic_ranges = torch.linspace(-1, 1, args.anchor_num + 1).cuda()
@@ -260,15 +282,9 @@ def inference():
     sum_grasp_num = 0
     sum_grasp_width = 0
     with torch.no_grad():
-        for anchor_data, rgb, ori_depth, grasppaths, gtdepth, fullpcs in tqdm(
+        for anchor_data, rgb, depth, grasppaths, gtdepth, fullpcs in tqdm(
                 test_data, desc='test', ncols=80):
             batch_idx += 1
-
-            # medfilt first
-            # depth = ori_depth.numpy().squeeze()
-            # depth = medfilt2d(depth, kernel_size=5)
-            # depth = torch.from_numpy(depth).float()[None]
-            depth = ori_depth
 
             rgb, depth, gtdepth = rgb.cuda(), depth.cuda(), gtdepth.cuda()
             # get scene points
@@ -298,35 +314,15 @@ def inference():
             loc_map, cls_mask, theta_offset, height_offset, width_offset = \
                 anchor_output_process(*pred_2d, sigma=args.sigma)
 
-            # detect 2d grasp (x, y, theta)
-            rect_gg = detect_2d_grasp(loc_map,
-                                      cls_mask,
-                                      theta_offset,
-                                      height_offset,
-                                      width_offset,
-                                      ratio=args.ratio,
-                                      anchor_k=args.anchor_k,
-                                      anchor_w=args.anchor_w_hggd,
-                                      anchor_z=args.anchor_z,
-                                      mask_thre=args.heatmap_thres,
-                                      center_num=args.center_num,
-                                      grid_size=args.grid_size,
-                                      grasp_nms=args.grid_size,
-                                      reduce='max',
-                                      use_local_max=False,
-                                      center_only=True)
+            # sample 2d grasp centers
+            rect_gg = sample_2d_centers(loc_map, args.grid_size,
+                                        args.center_num, args.grid_size)
 
             # get 2d time
             if batch_idx > 0:
                 # torch.cuda.synchronize()
                 time_2d += time() - start
                 start = time()
-
-            # 2d bbox validation
-            # idx = anchor_data[2].numpy().squeeze()
-            # grasp_label = test_data.dataset.load_grasp_labels(idx)
-            # gt_rect_gg = RectGraspGroup()
-            # gt_rect_gg.load_from_dict(grasp_label)
 
             # check 2d result
             if rect_gg.size == 0:
@@ -335,7 +331,9 @@ def inference():
 
             # seg local pcs
             gg = GraspNetGraspGroup()
-            for rc in random_combination:  # iteration different scale of width and offset
+            # iteration different scale of width and offset
+            for rc in random_combination:
+                # get patch
                 if args.patch_only or args.use_patchpc:
                     # only need to convert to 3d centers
                     valid_local_centers, _ = center2dtopc(
@@ -344,6 +342,7 @@ def inference():
                         depth, (args.input_w, args.input_h),
                         append_random_center=False,
                         is_training=False)
+                # get local pc
                 else:
                     rect_gg.depths = rc[1] * np.ones(
                         rect_gg.size)  # choose rect_gg offset from {-20, 0, 20}
@@ -523,14 +522,6 @@ def inference():
             if batch_idx > 0:
                 torch.cuda.synchronize()
                 time_nms += time() - start
-
-            pred_gg = OurGraspGroup(translations=gg.translations,
-                                    rotations=gg.rotation_matrices,
-                                    heights=gg.heights,
-                                    widths=gg.widths,
-                                    depths=gg.depths,
-                                    scores=gg.scores,
-                                    object_ids=gg.object_ids)
 
             log_str = f'{batch_idx // 256}:{batch_idx % 256}  pred 2d num: {rect_gg.size}'
             log_str += f'\npred 6d num: {len(pred_6d_gg)}  nms: {len(gg)}'

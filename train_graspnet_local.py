@@ -17,7 +17,7 @@ from tqdm import tqdm
 from dataset.config import get_camera_intrinsic
 from dataset.evaluation import (anchor_output_process, calculate_6d_match,
                                 calculate_coverage, collision_detect,
-                                detect_2d_grasp, detect_6d_grasp_multi,
+                                sample_2d_centers, detect_6d_grasp_multi,
                                 get_thetas_widths)
 from dataset.grasp import RectGraspGroup
 from dataset.graspnet_dataset import GraspnetPointDataset, PartGraspDataset
@@ -64,7 +64,6 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
         results[f'grasp_{scale_factor}'] = np.zeros((2, ))
         results[f'trans_{thre_dis}'] = np.zeros((2, ))
         results[f'rot_{thre_rot}'] = np.zeros((2, ))
-    time_2d, time_data, time_6d, time_colli = 0, 0, 0, 0
 
     # stop rot and zoom for validation
     batch_idx = -1
@@ -93,9 +92,6 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             for grasppath in grasppaths:
                 all_grasp_labels.append(np.load(grasppath))
 
-            # get time
-            start = time()
-
             # 2d prediction
             x, y, _, _, _ = anchor_data
 
@@ -106,30 +102,13 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                 anchor_output_process(*pred_2d, sigma=args.sigma)
 
             # detect 2d grasp (x, y, theta)
-            rect_gg = detect_2d_grasp(loc_map,
-                                      cls_mask,
-                                      theta_offset,
-                                      depth_offset,
-                                      width_offset,
-                                      ratio=args.ratio,
-                                      anchor_k=args.anchor_k,
-                                      anchor_w=args.anchor_w_hggd,
-                                      anchor_z=args.anchor_z,
-                                      mask_thre=args.heatmap_thres,
-                                      center_num=fixed_center_num,
-                                      grid_size=fixed_grid_size,
-                                      grasp_nms=fixed_grid_size)
+            rect_gg = sample_2d_centers(loc_map,
+                                        grid_size=fixed_grid_size,
+                                        center_num=fixed_center_num,
+                                        grasp_nms=fixed_grid_size)
 
-            # get 2d time
-            time_2d += time() - start
-
-            # convert back to np.array
-            # rot should be 0, zoom should be 1
+            # load 2d bbox validation
             idx = anchor_data[2].numpy().squeeze()
-            rot = anchor_data[3].numpy().squeeze()
-            zoom_factor = anchor_data[4].numpy().squeeze()
-
-            # 2d bbox validation
             grasp_label = val_data.dataset.load_grasp_labels(idx)
             gt_rect_gg = RectGraspGroup()
             gt_rect_gg.load_from_dict(grasp_label)
@@ -141,9 +120,6 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             if rect_gg.size == 0:
                 print('No 2d grasp found')
                 continue
-
-            # get time
-            start = time()
 
             # seg local pcs
             rect_ggs = [rect_gg]
@@ -214,10 +190,6 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                 # grid size in pixel = 2 * fx * augmented_width / center_depth
                 local_patches[..., 3:] /= args.anchor_w / 1e3
 
-            # get data time
-            time_data += time() - start
-            start = time()
-
             # get gamma and beta classification result
             if args.patch_only:
                 _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
@@ -264,10 +236,6 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             widths_6d = widths_6d.squeeze()
             grasp_info = torch.from_numpy(thetas)[:, None].cuda()
 
-            # detect 6d grasp from 2d output and 6d output
-            # change theta from local prediction
-
-            # rect_gg.widths = widths_2d
             if batch_idx in vis_id:
                 rgb_t = rgb.cpu().numpy().squeeze().transpose(2, 1, 0)
                 plt.subplot(231)
@@ -308,17 +276,11 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             pred_grasp = torch.from_numpy(pred_grasp).to(device='cuda',
                                                          dtype=torch.float32)
 
-            # get 6d time
-            time_6d += time() - start
-
             # get loss
             cur_multi_cls_loss, cur_offset_loss = compute_multicls_loss(
                 pred, offset, gg_labels, grasp_info, anchors, args=args)
             multi_cls_loss += cur_multi_cls_loss
             offset_loss += cur_offset_loss
-
-            # get collision detect time
-            start = time()
 
             # batch_size == 1 when valid
             points = points.squeeze()
@@ -337,9 +299,6 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                                                 pred_gg,
                                                 mode='graspnet')
             pred_grasp_no_colli = pred_grasp[gt_valid_mask]
-
-            # get collision detect time
-            time_colli += time() - start
 
             # if batch_idx == vis_id:
             #     print('rect gg ==', len(pred_rect_gg))
@@ -391,17 +350,6 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                 if ln not in results['losses']:
                     results['losses'][ln] = 0
                 results['losses'][ln] += l.item()
-
-    batch_idx += 1
-    # time stat
-    time_2d = time_2d / batch_idx * 1000
-    time_data = time_data / batch_idx * 1000
-    time_6d = time_6d / batch_idx * 1000
-    time_colli = time_colli / batch_idx * 1000
-    logging.info('Time stats:')
-    logging.info(
-        f'2d: {time_2d:.3f} ms  data: {time_data:.3f} ms  6d: {time_6d:.3f} ms  colli: {time_colli:.3f} ms'
-    )
 
     # center stat
     if total_center_num > 0:
@@ -694,7 +642,11 @@ def run():
         localnet = PatchMultiGraspNet(args.anchor_num**2,
                                       theta_k_cls=6,
                                       feat_dim=args.embed_dim,
-                                      anchor_w=args.anchor_w)
+                                      anchor_w=args.anchor_w,
+                                      mode=args.mode,
+                                      model_type=args.model_type,
+                                      xyz_mode=args.xyz_mode,
+                                      use_info=args.use_info)
         x = torch.randn((48, 64, 64, 6), device='cuda')
         macs, params = clever_format(profile(localnet.cuda(), inputs=(x, )),
                                      '%.3f')

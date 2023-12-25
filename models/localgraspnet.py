@@ -35,17 +35,17 @@ class LinearLNReLU(nn.Sequential):
         self.append(nn.ReLU(inplace=True))
 
 
-class FusionMLP(nn.Module):
+class ResMLP(nn.Module):
 
-    def __init__(self, in_dim1, in_dim2, out_dim) -> None:
+    def __init__(self, in_dim, out_dim, expand=0.25) -> None:
         super().__init__()
-        self.net1 = nn.Sequential(nn.Linear(in_dim1, out_dim),
-                                  nn.LayerNorm(out_dim))
-        self.net2 = nn.Sequential(nn.Linear(in_dim2, out_dim),
-                                  nn.LayerNorm(out_dim))
+        neck_dim = int(expand * out_dim)
+        self.net = nn.Sequential(LinearLNReLU(in_dim, neck_dim),
+                                 nn.Linear(neck_dim, out_dim),
+                                 nn.LayerNorm(out_dim))
 
     def forward(self, x1, x2):
-        return F.relu(self.net1(x1) + self.net2(x2), True)
+        return F.relu(x1 + self.net(x2), True)
 
 
 @torch.no_grad()
@@ -54,11 +54,13 @@ def get_grasp_infos(theta_cls, theta_offset, width_reg):
     anchors = theta_cls.sigmoid().clip(eps, 1 - eps).max(1)[1]  # (B, 1)
     anchors = anchors.unsqueeze(1)
     da = torch.gather(theta_offset.clip(-0.5, 0.5), dim=1, index=anchors)
-    dw = torch.gather(width_reg.clip(-0.5, 0.5), dim=1, index=anchors)
+    dw = torch.gather(width_reg, dim=1, index=anchors)
     # get w
-    w = torch.exp(dw)
+    w = torch.exp(dw) / 1000
     # get theta
-    theta = torch.pi / 6 * (anchors + da + 0.5) - torch.pi / 2
+    theta_range = torch.pi
+    anchor_step = theta_range / theta_cls.shape[1]
+    theta = anchor_step * (anchors + da + 0.5) - theta_range / 2
     return torch.cat([theta, w], 1)
 
 
@@ -358,7 +360,7 @@ class PatchMultiGraspNet(nn.Module):
                                           nn.Dropout(dropout_p),
                                           nn.Linear(neck_dim, theta_k_cls))
         if self.use_info:
-            self.info_layer = FusionMLP(feat_dim, info_dim, feat_dim)
+            self.info_layer = ResMLP(feat_dim + info_dim, feat_dim)
         self.anchor_cls = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
                                         nn.Dropout(dropout_p),
                                         nn.Linear(neck_dim, k_cls))
@@ -410,7 +412,7 @@ class PatchMultiGraspNet(nn.Module):
         # get anchors, offset and z_offset
         if self.use_info:
             info = get_grasp_infos(theta_cls, theta_offset, width_reg)
-            f = self.info_layer(f, info)
+            f = self.info_layer(f, torch.cat([f, info], 1))
         pred = self.anchor_cls(f)
         offset = self.offset_reg(f).view(-1, self.k_cls, 3)
 

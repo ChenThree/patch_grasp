@@ -143,6 +143,27 @@ def center_nms(local_max, grasp_nms, center_num):
     return centers, widths, depths, scores, thetas
 
 
+def sample_2d_centers(loc_map,
+                      grid_size,
+                      center_num,
+                      grasp_nms=8,
+                      reduce='max',
+                      use_local_max=False):
+    local_max = select_2d_center(loc_map,
+                                 center_num * 3,
+                                 grid_size=grid_size,
+                                 reduce=reduce,
+                                 use_local_max=use_local_max)
+    centers, widths, depths, scores, thetas = center_nms(
+        local_max[0], grasp_nms, center_num)
+    return RectGraspGroup(centers=np.array(centers, dtype=np.int64),
+                          heights=np.full((len(centers), ), 25),
+                          widths=np.array(widths),
+                          depths=np.array(depths),
+                          scores=np.array(scores),
+                          thetas=np.array(thetas))
+
+
 def detect_2d_grasp(loc_map,
                     cls_mask,
                     theta_offset,
@@ -159,8 +180,7 @@ def detect_2d_grasp(loc_map,
                     reduce='max',
                     use_local_max=False,
                     grasp_nms=8,
-                    random_center=False,
-                    center_only=False) -> RectGraspGroup:
+                    random_center=False) -> RectGraspGroup:
     """Detect grasps in a network output.
 
     :return: list of Grasps
@@ -181,26 +201,22 @@ def detect_2d_grasp(loc_map,
                                      reduce=reduce,
                                      use_local_max=use_local_max)
 
-    if center_only:
-        centers, widths, depths, scores, thetas = center_nms(
-            local_max[0], grasp_nms, center_num)
-    else:
-        # batch calculation
-        loc_map = loc_map.squeeze()
-        local_max = local_max[0]
-        # filter by heatmap
-        qualitys = loc_map[local_max[:, 0], local_max[:, 1]]
-        quality_mask = (qualitys > mask_thre)
-        local_max = local_max[quality_mask]
-        grid_points = local_max // ratio
-        cls_qualitys = cls_mask[:, grid_points[:, 0], grid_points[:, 1]].T
-        # sort cls score
-        anchor_clss = np.argsort(cls_qualitys)
-        # print(grid_points.shape, cls_mask.shape, cls_qualitys.shape, anchor_clss.shape)
-        centers, widths, depths, scores, thetas = faster_detect_2d(
-            loc_map, local_max, anchor_clss, grid_points, theta_offset,
-            depth_offset, width_offset, rotation_num, anchor_k, anchor_w,
-            anchor_z, grasp_nms, center_num)
+    # batch calculation
+    loc_map = loc_map.squeeze()
+    local_max = local_max[0]
+    # filter by heatmap
+    qualitys = loc_map[local_max[:, 0], local_max[:, 1]]
+    quality_mask = (qualitys > mask_thre)
+    local_max = local_max[quality_mask]
+    grid_points = local_max // ratio
+    cls_qualitys = cls_mask[:, grid_points[:, 0], grid_points[:, 1]].T
+    # sort cls score
+    anchor_clss = np.argsort(cls_qualitys)
+    # print(grid_points.shape, cls_mask.shape, cls_qualitys.shape, anchor_clss.shape)
+    centers, widths, depths, scores, thetas = faster_detect_2d(
+        loc_map, local_max, anchor_clss, grid_points, theta_offset,
+        depth_offset, width_offset, rotation_num, anchor_k, anchor_w, anchor_z,
+        grasp_nms, center_num)
     grasps = RectGraspGroup(centers=np.array(centers, dtype=np.int64),
                             heights=np.full((len(centers), ), 25),
                             widths=np.array(widths),

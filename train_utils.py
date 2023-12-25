@@ -42,8 +42,7 @@ def parse_args():
                         default=0,
                         help='process rank for ddp')
 
-    # Network
-    # 2d
+    # 2d net
     parser.add_argument('--hggd-mode',
                         type=str,
                         default='50',
@@ -56,33 +55,60 @@ def parse_args():
                         type=int,
                         default=640,
                         help='Input image size for the network')
+    parser.add_argument('--ratio',
+                        type=int,
+                        default=8,
+                        help='Down sample ratio')
+    parser.add_argument('--anchor-w-hggd',
+                        type=float,
+                        default=75.0,
+                        help='The default width of the anchor boxes')
+    parser.add_argument('--grid-size',
+                        type=int,
+                        default=12,
+                        help='2D center select grid size')
+    parser.add_argument('--use-local-max',
+                        action='store_true',
+                        help='Whether use local max to detect 2d grasp')
+    parser.add_argument('--sigma',
+                        type=int,
+                        default=10,
+                        help='Gaussian kernel sigma')
+    parser.add_argument('--min-dis',
+                        type=int,
+                        default=12,
+                        help='Gaussian kernel min dis in label heatmap')
 
-    # pc
+    # net
     parser.add_argument('--mode',
                         type=str,
                         default='pointmlp',
                         help='Network backbone mode')
+    parser.add_argument('--model-type',
+                        type=str,
+                        default='small',
+                        help='Network backbone size')
+    parser.add_argument('--use-info',
+                        action='store_true',
+                        help='wheter use patch-pc to train')
+    parser.add_argument('--xyz-mode',
+                        type=str,
+                        default=None,
+                        help='Network xyz infomation conat mode')
     parser.add_argument('--embed-dim',
                         type=int,
                         default=256,
                         help='Network embed dim')
-    parser.add_argument(
-        '--center-num',
-        type=int,
-        default=128,
-        help='choose how many centers from 2d predicted heatmap')
+
+    # pc
+    parser.add_argument('--all-points-num',
+                        type=int,
+                        default=25600,
+                        help='downsample scene points')
     parser.add_argument('--group-num',
                         type=int,
                         default=512,
                         help='point num around one center of ball query')
-    parser.add_argument('--anchor-num',
-                        type=int,
-                        default=7,
-                        help='anchor num for gamma and beta')
-    parser.add_argument('--local-grasp-num',
-                        type=int,
-                        default=5000,
-                        help='number of local grasps in local pointcloud')
 
     # Patch
     parser.add_argument('--patch-size',
@@ -94,7 +120,7 @@ def parse_args():
                         default=0.02,
                         help='grasp center crop range')
 
-    # Dataset
+    # dataset
     parser.add_argument('--scene-l',
                         type=int,
                         default=0,
@@ -140,52 +166,43 @@ def parse_args():
                         default=4,
                         help='Dataset workers')
 
-    # Anchor
-    parser.add_argument('--ratio',
+    # centers
+    parser.add_argument(
+        '--center-num',
+        type=int,
+        default=128,
+        help='choose how many centers from 2d predicted heatmap')
+    parser.add_argument('--anchor-num',
                         type=int,
-                        default=8,
-                        help='Down sample ratio')
-    parser.add_argument('--grid-size',
+                        default=7,
+                        help='anchor num for gamma and beta')
+    parser.add_argument('--local-grasp-num',
                         type=int,
-                        default=12,
-                        help='2D center select grid size')
-    parser.add_argument('--use-local-max',
-                        action='store_true',
-                        help='Whether use local max to detect 2d grasp')
+                        default=5000,
+                        help='number of local grasps in local pointcloud')
     parser.add_argument(
         '--anchor-k',
         type=int,
         default=6,
         help='The number of oriented anchor boxes with different angles')
-    parser.add_argument('--anchor-w-hggd',
-                        type=float,
-                        default=75.0,
-                        help='The default width of the anchor boxes')
-    parser.add_argument('--anchor-z',
-                        type=float,
-                        default=20.0,
-                        help='The default z of the grasp depth')
     parser.add_argument('--anchor-w',
                         type=float,
                         default=70.0,
                         help='The default width of the local width pred')
+    parser.add_argument('--anchor-z',
+                        type=float,
+                        default=20.0,
+                        help='The default z of the grasp depth')
     parser.add_argument('--grasp-count',
                         type=int,
                         default=1000,
                         help='The default grasp count of one image')
-    parser.add_argument('--sigma',
-                        type=int,
-                        default=10,
-                        help='Gaussian kernel sigma')
-    parser.add_argument('--min-dis',
-                        type=int,
-                        default=12,
-                        help='Gaussian kernel min dis in label heatmap')
     parser.add_argument('--offset-coef',
                         type=float,
                         default=1,
                         help='loss coef for grasp 3d offset')
-    # Training
+
+    # training
     parser.add_argument('--use-fullpc',
                         action='store_true',
                         help='wheter use full-pc to train')
@@ -205,10 +222,6 @@ def parse_args():
         '--norm-space',
         action='store_true',
         help='whether to use normalized space to get grasp width')
-    parser.add_argument('--all-points-num',
-                        type=int,
-                        default=25600,
-                        help='downsample scene points')
     parser.add_argument('--batch-size', type=int, default=8, help='Batch size')
     parser.add_argument('--epochs',
                         type=int,
