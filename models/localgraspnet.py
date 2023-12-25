@@ -360,7 +360,8 @@ class PatchMultiGraspNet(nn.Module):
                                           nn.Dropout(dropout_p),
                                           nn.Linear(neck_dim, theta_k_cls))
         if self.use_info:
-            self.info_layer = ResMLP(feat_dim + info_dim, feat_dim)
+            self.info_layer = LinearLNReLU(info_dim, 32)
+            self.feat_layer = ResMLP(feat_dim + 32, feat_dim)
         self.anchor_cls = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
                                         nn.Dropout(dropout_p),
                                         nn.Linear(neck_dim, k_cls))
@@ -412,7 +413,8 @@ class PatchMultiGraspNet(nn.Module):
         # get anchors, offset and z_offset
         if self.use_info:
             info = get_grasp_infos(theta_cls, theta_offset, width_reg)
-            f = self.info_layer(f, torch.cat([f, info], 1))
+            info = self.info_layer(info)
+            f = self.feat_layer(f, torch.cat([f, info], 1))
         pred = self.anchor_cls(f)
         offset = self.offset_reg(f).view(-1, self.k_cls, 3)
 

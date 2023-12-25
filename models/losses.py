@@ -273,13 +273,19 @@ def compute_multicls_loss(pred,
         loss_multi = focal_loss(pred, multi_labels, thres=label_thres)
     # mask smooth l1 loss for offset
     offset_labels /= args.alpha
+    # norm space -> norm offset
+    if args.norm_space:
+        offset_labels /= (args.anchor_w / 1e3)
+    # regress loss for offset
     if regress:
-        label_thres = 0
-    labels_mask = (multi_labels > label_thres)[..., None]
-    loss_offset = F.smooth_l1_loss(offset * labels_mask,
-                                   offset_labels * labels_mask,
-                                   reduction='sum')
-    loss_offset /= labels_mask.sum() + eps
+        loss_offset = F.smooth_l1_loss(offset, offset_labels, reduction='mean')
+    else:
+        # masked loss for valid rotation
+        labels_mask = (multi_labels > label_thres)[..., None]
+        loss_offset = F.smooth_l1_loss(offset * labels_mask,
+                                       offset_labels * labels_mask,
+                                       reduction='sum')
+        loss_offset /= labels_mask.sum() + eps
     if return_labels:
         return loss_multi, loss_offset * args.offset_coef, (
             multi_labels > label_thres).float()

@@ -142,20 +142,37 @@ class HGGDResNet(nn.Module):
 
 class ResNet(nn.Module):
 
-    def __init__(self, block, in_dim, num_planes, num_blocks):
+    def __init__(self, block, in_dim, num_planes, num_blocks, split_stem=True):
         super().__init__()
         # mul 4 for BottleNeck to get the same dim as BasicBlock
         self.in_channels = num_planes[
             0] * 4 if block is BottleNeck else num_planes[0]
         self.conv_blocks = nn.ModuleList()
-        self.stem = nn.Sequential(
-            nn.Conv2d(in_channels=in_dim,
-                      out_channels=self.in_channels,
-                      kernel_size=7,
-                      stride=1,
-                      padding=3,
-                      bias=False), nn.BatchNorm2d(self.in_channels),
-            nn.LeakyReLU(inplace=True))
+        self.split_stem = split_stem
+        if self.split_stem:
+            self.stem_rgb = nn.Sequential(
+                nn.Conv2d(in_channels=3,
+                          out_channels=self.in_channels,
+                          kernel_size=5,
+                          stride=1,
+                          padding=2,
+                          bias=False), nn.BatchNorm2d(self.in_channels))
+            self.stem_feat = nn.Sequential(
+                nn.Conv2d(in_channels=in_dim - 3,
+                          out_channels=self.in_channels,
+                          kernel_size=5,
+                          stride=1,
+                          padding=2,
+                          bias=False), nn.BatchNorm2d(self.in_channels))
+        else:
+            self.stem = nn.Sequential(
+                nn.Conv2d(in_channels=in_dim,
+                          out_channels=self.in_channels,
+                          kernel_size=5,
+                          stride=1,
+                          padding=3,
+                          bias=False), nn.BatchNorm2d(self.in_channels),
+                nn.LeakyReLU(inplace=True))
 
         for i in range(len(num_blocks)):
             self.conv_blocks.append(
@@ -171,7 +188,11 @@ class ResNet(nn.Module):
 
     def forward(self, x):
         outs = []
-        x = self.stem(x)
+        if self.split_stem:
+            x = self.stem_rgb(x[:, :3]) + self.stem_feat(x[:, 3:])
+            x = F.leaky_relu(x, inplace=True)
+        else:
+            x = self.stem(x)
         for i in range(len(self.conv_blocks)):
             x = self.conv_blocks[i](x)
             outs.append(x)

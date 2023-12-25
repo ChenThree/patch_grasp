@@ -67,7 +67,6 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
 
     # stop rot and zoom for validation
     batch_idx = -1
-    vis_id = [np.random.randint(0, len(val_data))]
     with torch.no_grad():
         for anchor_data, rgb, depth, grasppaths, gtdepth, fullpcs in tqdm(
                 val_data, desc='valid', ncols=80):
@@ -107,15 +106,6 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                                         center_num=fixed_center_num,
                                         grasp_nms=fixed_grid_size)
 
-            # load 2d bbox validation
-            idx = anchor_data[2].numpy().squeeze()
-            grasp_label = val_data.dataset.load_grasp_labels(idx)
-            gt_rect_gg = RectGraspGroup()
-            gt_rect_gg.load_from_dict(grasp_label)
-
-            multi_cls_loss = 0
-            offset_loss = 0
-
             # check 2d result
             if rect_gg.size == 0:
                 print('No 2d grasp found')
@@ -123,15 +113,16 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
 
             # seg local pcs
             rect_ggs = [rect_gg]
-            pc_group, valid_local_centers, _, _ = data_process(
+            pc_group, valid_local_centers, _, _, _, _ = data_process(
                 gtpcs.cuda() if args.use_fullpc else points,
                 depth.cuda(),
                 rect_ggs,
                 args.center_num,
                 args.group_num, (args.input_w, args.input_h),
+                grasp_widths=np.full((len(rect_gg), ), 0.10),
                 is_training=False)
             rect_gg = rect_ggs[0]  # maybe modify in data process
-            # print(len(valid_local_centers), valid_local_centers[0].shape)
+
             # check pc_group
             if pc_group.shape[0] == 0:
                 print('No partial point clouds')
@@ -236,34 +227,7 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             widths_6d = widths_6d.squeeze()
             grasp_info = torch.from_numpy(thetas)[:, None].cuda()
 
-            if batch_idx in vis_id:
-                rgb_t = rgb.cpu().numpy().squeeze().transpose(2, 1, 0)
-                plt.subplot(231)
-                rect_rgb = gt_rect_gg.plot_rect_grasp_group(rgb_t, 0)
-                plt.imshow(rect_rgb)
-                plt.subplot(232)
-                plt.imshow(anchor_data[1][0].cpu().numpy().squeeze().T,
-                           cmap='jet')
-                plt.subplot(233)
-                plt.imshow(loc_map.squeeze().T, cmap='jet')
-                plt.subplot(234)
-                resized_rgb = Image.fromarray(
-                    (rgb_t * 255.0).astype(np.uint8)).resize((640, 360))
-                rect_rgb = rect_gg.plot_rect_grasp_group(
-                    np.array(resized_rgb), 0)
-                plt.imshow(rect_rgb)
-
-                plt.subplot(235)
-
-                rect_gg.thetas = thetas
-                rect_rgb = rect_gg.plot_rect_grasp_group(
-                    np.array(resized_rgb), 0)
-                plt.imshow(rect_rgb)
-
-                plt.tight_layout()
-                plt.savefig('heatmap.png', dpi=400)
-                # plt.show()
-
+            # get 6d grasp
             rect_gg.thetas = thetas
             pred_grasp, pred_6d_gg = detect_6d_grasp_multi(thetas,
                                                            widths_6d,
@@ -277,10 +241,12 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                                                          dtype=torch.float32)
 
             # get loss
-            cur_multi_cls_loss, cur_offset_loss = compute_multicls_loss(
-                pred, offset, gg_labels, grasp_info, anchors, args=args)
-            multi_cls_loss += cur_multi_cls_loss
-            offset_loss += cur_offset_loss
+            multi_cls_loss, offset_loss = compute_multicls_loss(pred,
+                                                                offset,
+                                                                gg_labels,
+                                                                grasp_info,
+                                                                anchors,
+                                                                args=args)
 
             # batch_size == 1 when valid
             points = points.squeeze()
@@ -299,26 +265,6 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                                                 pred_gg,
                                                 mode='graspnet')
             pred_grasp_no_colli = pred_grasp[gt_valid_mask]
-
-            # if batch_idx == vis_id:
-            #     print('rect gg ==', len(pred_rect_gg))
-            #     grasp_geo = pred_gg.to_open3d_geometry_list()
-            #     points_all = get_scene_points(
-            #         rgb.cuda(),
-            #         depth.cuda(),
-            #         perpoint_features,
-            #         args.all_points_num,
-            #         include_rgb=True).squeeze().cpu().numpy()
-            #     cloud = points_all[:, :3]
-            #     rgb = points_all[:, 3:6]
-            #     pc = o3d.geometry.PointCloud()
-            #     pc.points = o3d.utility.Vector3dVector(cloud)
-            #     pc.colors = o3d.utility.Vector3dVector(rgb)
-            #     o3d.visualization.draw_geometries([pc] + grasp_geo)
-
-            # dump grasp for graspnet
-            # dump_grasp(epoch, batch_idx, pred_gg,
-            #            val_data.dataset.scene_list())
 
             # cal distance to evaluate grasp quality
             # multi scale thresold
@@ -509,7 +455,8 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
 
         # step sum loss
         if batch_idx > 0 and batch_idx % args.step_cnt == 0:
-            nn.utils.clip_grad.clip_grad_value_(localnet.parameters(), 1)
+            # nn.utils.clip_grad.clip_grad_value_(localnet.parameters(), 1)
+            nn.utils.clip_grad.clip_grad_norm_(localnet.parameters(), 5.0)
             optimizer.step()
             optimizer.zero_grad()
 
