@@ -152,18 +152,18 @@ class ResNet(nn.Module):
         if self.split_stem:
             self.stem_rgb = nn.Sequential(
                 nn.Conv2d(in_channels=3,
-                          out_channels=self.in_channels,
+                          out_channels=self.in_channels // 2,
                           kernel_size=5,
                           stride=1,
                           padding=2,
-                          bias=False), nn.BatchNorm2d(self.in_channels))
+                          bias=False), nn.BatchNorm2d(self.in_channels // 2))
             self.stem_feat = nn.Sequential(
                 nn.Conv2d(in_channels=in_dim - 3,
-                          out_channels=self.in_channels,
+                          out_channels=self.in_channels // 2,
                           kernel_size=5,
                           stride=1,
                           padding=2,
-                          bias=False), nn.BatchNorm2d(self.in_channels))
+                          bias=False), nn.BatchNorm2d(self.in_channels // 2))
         else:
             self.stem = nn.Sequential(
                 nn.Conv2d(in_channels=in_dim,
@@ -189,7 +189,8 @@ class ResNet(nn.Module):
     def forward(self, x):
         outs = []
         if self.split_stem:
-            x = self.stem_rgb(x[:, :3]) + self.stem_feat(x[:, 3:])
+            x = torch.cat([self.stem_rgb(x[:, :3]),
+                           self.stem_feat(x[:, 3:])], 1)
             x = F.leaky_relu(x, inplace=True)
         else:
             x = self.stem(x)
