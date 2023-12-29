@@ -1,7 +1,6 @@
-"""Common routines for models in PyTorch."""
-
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 
 class _ConvBlock(nn.Sequential):
@@ -22,7 +21,7 @@ class _ConvBlock(nn.Sequential):
                       kernel_size,
                       stride,
                       padding,
-                      bias=bias), nn.LayerNorm([out_planes, h, w]),
+                      bias=bias), nn.BatchNorm2d(out_planes),
             nn.LeakyReLU(inplace=True))
 
 
@@ -100,9 +99,8 @@ class TVConv_test(nn.Module):
     def __init__(self, TVConv_k_square, channels, h, w, weight_maps, unfold):
         super(TVConv_test, self).__init__()
         assert TVConv_k_square == 9
-        self.register_buffer(
-            'weight_maps',
-            weight_maps.view(1, channels, 3, 3, h, w).contiguous())
+        self.register_buffer('weight_maps',
+                             weight_maps.view(1, channels, 3, 3, h, w))
         self.register_buffer('c', torch.as_tensor(channels))
         self.register_buffer('h', torch.as_tensor(h))
         self.register_buffer('w', torch.as_tensor(w))
@@ -115,10 +113,8 @@ class TVConv_test(nn.Module):
 
     def forward(self, x):
         x = nn.functional.pad(x, (1, 1, 1, 1), 'constant', 0.0)
-        print(x.shape)
         out = torch.as_strided(x, (x.shape[0], self.c, 3, 3, self.h, self.w),
                                self.strides)
-        print(out.shape)
         out = (self.weight_maps * out).sum(dim=(2, 3))
         return out
 
@@ -148,11 +144,8 @@ class ConvBNReLU(nn.Sequential):
                  out_planes,
                  kernel_size=3,
                  stride=1,
-                 groups=1,
-                 norm_layer=None):
+                 groups=1):
         padding = (kernel_size - 1) // 2
-        if norm_layer is None:
-            norm_layer = nn.BatchNorm2d
         super(ConvBNReLU, self).__init__(
             nn.Conv2d(in_planes,
                       out_planes,
@@ -160,107 +153,69 @@ class ConvBNReLU(nn.Sequential):
                       stride,
                       padding,
                       groups=groups,
-                      bias=False), norm_layer(out_planes),
+                      bias=False), nn.BatchNorm2d(out_planes),
             nn.LeakyReLU(inplace=True))
 
 
 class TVConvBNReLU(nn.Sequential):
 
-    def __init__(self, planes, h_w, stride=1, norm_layer=None, **kwargs):
-        if norm_layer is None:
-            norm_layer = nn.BatchNorm2d
+    def __init__(self, planes, h_w, stride=1, **kwargs):
         super(TVConvBNReLU, self).__init__(
             TVConv(planes, h=h_w, w=h_w, stride=stride, **kwargs),
-            norm_layer(planes), nn.LeakyReLU(inplace=True))
+            nn.BatchNorm2d(planes), nn.LeakyReLU(inplace=True))
 
 
 class TVConvInvertedResidual(nn.Module):
 
-    def __init__(self,
-                 inp,
-                 oup,
-                 stride,
-                 h_w,
-                 expand_ratio,
-                 norm_layer=None,
-                 **kwargs):
+    def __init__(self, inp, oup, stride, h_w, expand_ratio, **kwargs):
         super(TVConvInvertedResidual, self).__init__()
         self.stride = stride
         assert stride in [1, 2]
         self.use_res_connect = self.stride == 1 and inp == oup
 
-        if norm_layer is None:
-            norm_layer = nn.BatchNorm2d
-
         hidden_dim = int(round(inp * expand_ratio))
 
         layers = []
         if expand_ratio != 1:
             # pw
-            layers.append(
-                ConvBNReLU(inp,
-                           hidden_dim,
-                           kernel_size=1,
-                           norm_layer=norm_layer))
+            layers.append(ConvBNReLU(inp, hidden_dim, kernel_size=1))
         layers.extend([
             # dw
-            TVConvBNReLU(hidden_dim,
-                         h_w,
-                         stride=stride,
-                         norm_layer=norm_layer,
-                         **kwargs),
+            TVConvBNReLU(hidden_dim, h_w, stride=stride, **kwargs),
             # pw-linear
             nn.Conv2d(hidden_dim, oup, 1, 1, 0, bias=False),
-            norm_layer(oup)
+            nn.BatchNorm2d(oup)
         ])
         self.conv = nn.Sequential(*layers)
 
     def forward(self, x):
         if self.use_res_connect:
             return x + self.conv(x)
-        else:
-            return self.conv(x)
+        return self.conv(x)
 
 
 class InvertedResidual(nn.Module):
 
-    def __init__(self,
-                 inp,
-                 oup,
-                 stride,
-                 h_w,
-                 expand_ratio,
-                 norm_layer=None,
-                 **kwargs):
+    def __init__(self, inp, oup, stride, h_w, expand_ratio, **kwargs):
         super(InvertedResidual, self).__init__()
         self.stride = stride
         assert stride in [1, 2]
         self.use_res_connect = self.stride == 1 and inp == oup
 
-        if norm_layer is None:
-            norm_layer = nn.BatchNorm2d
-
         hidden_dim = int(round(inp * expand_ratio))
 
         layers = []
         if expand_ratio != 1:
             # pw
-            layers.append(
-                ConvBNReLU(inp,
-                           hidden_dim,
-                           kernel_size=1,
-                           norm_layer=norm_layer))
+            layers.append(ConvBNReLU(inp, hidden_dim, kernel_size=1))
 
         layers.extend([
             # dw
-            ConvBNReLU(hidden_dim,
-                       hidden_dim,
-                       stride=stride,
-                       groups=hidden_dim,
-                       norm_layer=norm_layer),
+            ConvBNReLU(hidden_dim, hidden_dim, stride=stride,
+                       groups=hidden_dim),
             # pw-linear
             nn.Conv2d(hidden_dim, oup, 1, 1, 0, bias=False),
-            norm_layer(oup)
+            nn.BatchNorm2d(oup)
         ])
 
         self.conv = nn.Sequential(*layers)
@@ -268,8 +223,7 @@ class InvertedResidual(nn.Module):
     def forward(self, x):
         if self.use_res_connect:
             return x + self.conv(x)
-        else:
-            return self.conv(x)
+        return self.conv(x)
 
 
 class MobileNetV2(nn.Module):
@@ -277,8 +231,8 @@ class MobileNetV2(nn.Module):
     def __init__(self,
                  in_dim=3,
                  feat_dim=512,
-                 block=None,
-                 norm_layer=None,
+                 block=InvertedResidual,
+                 dedifferential=True,
                  **kwargs):
         """MobileNet V2 main class.
 
@@ -288,14 +242,11 @@ class MobileNetV2(nn.Module):
             round_nearest (int): Round the number of channels in each layer to be a multiple of this number
             Set to 1 to turn off rounding
             block: Module specifying inverted residual building block for mobilenet
-            norm_layer: Module specifying the normalization layer to use
         """
         super(MobileNetV2, self).__init__()
-        if norm_layer is None:
-            norm_layer = nn.BatchNorm2d
-
-        input_channel = 32
+        self.dedifferential = dedifferential
         self.feat_dim = feat_dim
+        input_channel = feat_dim // 16
 
         inverted_residual_setting = [
             # t, c, n, s, h_w
@@ -308,22 +259,29 @@ class MobileNetV2(nn.Module):
             [6, 320, 1, 1, 4]
         ]
 
-        # only check the first element, assuming user knows t,c,n,s are required
-        if len(inverted_residual_setting) == 0 or len(
-                inverted_residual_setting[0]) != 5:
-            raise ValueError(
-                'inverted_residual_setting should be non-empty '
-                'or a 4-element list, got {}'.format(inverted_residual_setting))
-
         self.features = nn.Sequential()
 
         # stem
-        self.features.append(
-            ConvBNReLU(in_dim,
-                       input_channel,
-                       kernel_size=5,
-                       stride=1,
-                       norm_layer=norm_layer))
+        if dedifferential:
+            self.stem_rgb = nn.Sequential(
+                nn.Conv2d(in_channels=3,
+                          out_channels=input_channel // 2,
+                          kernel_size=5,
+                          stride=1,
+                          padding=2,
+                          bias=False), nn.BatchNorm2d(input_channel // 2))
+            self.stem_feat = nn.Sequential(
+                nn.Conv2d(in_channels=in_dim - 3,
+                          out_channels=input_channel // 2,
+                          kernel_size=5,
+                          stride=1,
+                          padding=2,
+                          bias=False), nn.BatchNorm2d(input_channel // 2))
+        else:
+            self.stem = ConvBNReLU(in_dim,
+                                   input_channel,
+                                   kernel_size=5,
+                                   stride=1)
 
         # mobilenet layer
         for t, c, n, s, h_w in inverted_residual_setting:
@@ -336,18 +294,19 @@ class MobileNetV2(nn.Module):
                           stride,
                           h_w,
                           expand_ratio=t,
-                          norm_layer=norm_layer,
                           **kwargs))
                 input_channel = c
 
         # building last several layers
-        self.features.append(
-            ConvBNReLU(input_channel,
-                       feat_dim,
-                       kernel_size=1,
-                       norm_layer=norm_layer))
+        self.features.append(ConvBNReLU(input_channel, feat_dim, kernel_size=1))
 
     def forward(self, x):
+        if self.dedifferential:
+            x = torch.cat([self.stem_rgb(x[:, :3]),
+                           self.stem_feat(x[:, 3:])], 1)
+            x = F.leaky_relu(x, inplace=True)
+        else:
+            x = self.stem(x)
         x = self.features(x)
         return x
 
@@ -356,11 +315,9 @@ if __name__ == '__main__':
     torch.backends.cudnn.benchmark = False
     from thop import clever_format, profile
 
-    net = MobileNetV2(in_dim=6, feat_dim=256, block=TVConvInvertedResidual)
-    net = model_transform_for_test(net)
-    # net = MobileNetV2(in_dim=6,
-    #                   feat_dim=256,
-    #                   block=InvertedResidual)
+    # net = MobileNetV2(in_dim=6, feat_dim=256, block=TVConvInvertedResidual)
+    # net = model_transform_for_test(net)
+    net = MobileNetV2(in_dim=6, feat_dim=256, block=InvertedResidual)
     net = net.cuda()
     net.eval()
 
