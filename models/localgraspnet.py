@@ -21,7 +21,7 @@ from .pointmlp import Model as PointMLP
 from .pointnet import PointNetfeat
 from .pointnn import PosE_Initial
 from .repsurf import RepSurf
-from .resnet import BasicBlock, BottleNeck, HGGDResNet, RepSurfResNet, ResNet
+from .resnet import BasicBlock, BottleNeck, HGGDResNet, RepSurfResNet, ResNet, CoordResNet
 
 eps = 1e-6
 
@@ -250,7 +250,7 @@ class PatchMultiGraspNet(nn.Module):
                 'Standalone xyz_encode is not needed when use repsurfresnet!')
         # feature extractor
         logging.info(f'Using {mode}-{model_type}')
-        if mode in ['resnet', 'repsurfresnet']:
+        if mode in ['resnet', 'coordresnet', 'repsurfresnet']:
             num_planes = [feat_dim // 2**(3 - i) for i in range(4)]
             blocks_dict = {
                 'tiny': BasicBlock,
@@ -277,6 +277,11 @@ class PatchMultiGraspNet(nn.Module):
                                               num_planes=num_planes,
                                               num_blocks=num_blocks,
                                               mode=repsurf_mode)
+            elif mode == 'coordresnet':
+                self.backbone = CoordResNet(blocks_dict[model_type],
+                                            in_dim=self.patch_dim,
+                                            num_planes=num_planes,
+                                            num_blocks=num_blocks)
             else:
                 self.backbone = ResNet(blocks_dict[model_type],
                                        in_dim=self.patch_dim,

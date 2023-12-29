@@ -142,28 +142,33 @@ class HGGDResNet(nn.Module):
 
 class ResNet(nn.Module):
 
-    def __init__(self, block, in_dim, num_planes, num_blocks, split_stem=True):
+    def __init__(self,
+                 block,
+                 in_dim,
+                 num_planes,
+                 num_blocks,
+                 dedifferential=True):
         super().__init__()
         # mul 4 for BottleNeck to get the same dim as BasicBlock
         self.in_channels = num_planes[
             0] * 4 if block is BottleNeck else num_planes[0]
         self.conv_blocks = nn.ModuleList()
-        self.split_stem = split_stem
-        if self.split_stem:
+        self.dedifferential = dedifferential
+        if dedifferential:
             self.stem_rgb = nn.Sequential(
                 nn.Conv2d(in_channels=3,
-                          out_channels=self.in_channels // 2,
+                          out_channels=self.in_channels,
                           kernel_size=5,
                           stride=1,
                           padding=2,
-                          bias=False), nn.BatchNorm2d(self.in_channels // 2))
+                          bias=False), nn.BatchNorm2d(self.in_channels))
             self.stem_feat = nn.Sequential(
                 nn.Conv2d(in_channels=in_dim - 3,
-                          out_channels=self.in_channels // 2,
+                          out_channels=self.in_channels,
                           kernel_size=5,
                           stride=1,
                           padding=2,
-                          bias=False), nn.BatchNorm2d(self.in_channels // 2))
+                          bias=False), nn.BatchNorm2d(self.in_channels))
         else:
             self.stem = nn.Sequential(
                 nn.Conv2d(in_channels=in_dim,
@@ -188,14 +193,104 @@ class ResNet(nn.Module):
 
     def forward(self, x):
         outs = []
-        if self.split_stem:
-            x = torch.cat([self.stem_rgb(x[:, :3]),
-                           self.stem_feat(x[:, 3:])], 1)
+        if self.dedifferential:
+            # x = torch.cat([self.stem_rgb(x[:, :3]),
+            #                self.stem_feat(x[:, 3:])], 1)
+            x = self.stem_rgb(x[:, :3]) + self.stem_feat(x[:, 3:])
             x = F.leaky_relu(x, inplace=True)
         else:
             x = self.stem(x)
         for i in range(len(self.conv_blocks)):
             x = self.conv_blocks[i](x)
+            outs.append(x)
+        return outs
+
+
+class CoordResNet(nn.Module):
+
+    def __init__(self,
+                 block,
+                 in_dim,
+                 num_planes,
+                 num_blocks,
+                 dedifferential=True):
+        super().__init__()
+        self.dedifferential = dedifferential
+        # mul 4 for BottleNeck to get the same dim as BasicBlock
+        self.in_channels = num_planes[
+            0] * 4 if block is BottleNeck else num_planes[0]
+        self.conv_blocks = nn.ModuleList()
+        if dedifferential:
+            self.de_blocks = nn.ModuleList()
+            self.de_blocks_coord = nn.ModuleList()
+            self.stem_rgb = nn.Sequential(
+                nn.Conv2d(in_channels=3,
+                          out_channels=self.in_channels,
+                          kernel_size=5,
+                          stride=1,
+                          padding=2,
+                          bias=False), nn.BatchNorm2d(self.in_channels))
+            self.stem_coord = nn.Sequential(
+                nn.Conv2d(in_channels=3,
+                          out_channels=self.in_channels,
+                          kernel_size=5,
+                          stride=1,
+                          padding=2,
+                          bias=False), nn.BatchNorm2d(self.in_channels))
+        else:
+            self.stem = nn.Sequential(
+                nn.Conv2d(in_channels=in_dim,
+                          out_channels=self.in_channels,
+                          kernel_size=5,
+                          stride=1,
+                          padding=2,
+                          bias=False), nn.BatchNorm2d(self.in_channels),
+                nn.LeakyReLU(inplace=True))
+
+        for i in range(len(num_blocks)):
+            if dedifferential:
+                self.de_blocks.append(
+                    nn.Sequential(
+                        nn.Conv2d(self.in_channels, self.in_channels, 1),
+                        nn.BatchNorm2d(self.in_channels)))
+                self.de_blocks_coord.append(
+                    nn.Sequential(nn.Conv2d(3, self.in_channels, 1),
+                                  nn.BatchNorm2d(self.in_channels)))
+                self.conv_blocks.append(
+                    self._make_layer(block, num_planes[i], num_blocks[i], 2))
+            else:
+                self.in_channels += 3
+                self.conv_blocks.append(
+                    self._make_layer(block, num_planes[i], num_blocks[i], 2))
+
+    def _make_layer(self, block, out_channels, num_block, stride):
+        strides = [stride] + [1] * (num_block - 1)
+        layers = []
+        for stride in strides:
+            layers.append(block(self.in_channels, out_channels, stride))
+            self.in_channels = out_channels * block.expansion
+        return nn.Sequential(*layers)
+
+    def forward(self, x):
+        outs = []
+        coord = x[:, 3:].clone()
+        if self.dedifferential:
+            x = self.stem_rgb(x[:, :3]) + self.stem_coord(coord)
+            x = F.leaky_relu(x, inplace=True)
+        else:
+            x = self.stem(x)
+        for i in range(len(self.conv_blocks)):
+            # dowmsample
+            if i > 0:
+                coord = F.interpolate(coord, scale_factor=0.5, mode='nearest')
+            if self.dedifferential:
+                x = F.leaky_relu(self.de_blocks[i](x) +
+                                 self.de_blocks_coord[i](coord),
+                                 inplace=True)
+                x = self.conv_blocks[i](x)
+            else:
+                x = torch.cat([x, coord], 1)
+                x = self.conv_blocks[i](x)
             outs.append(x)
         return outs
 
