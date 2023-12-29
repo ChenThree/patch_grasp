@@ -225,25 +225,25 @@ class CoordResNet(nn.Module):
             self.de_blocks_coord = nn.ModuleList()
             self.stem_rgb = nn.Sequential(
                 nn.Conv2d(in_channels=3,
-                          out_channels=self.in_channels,
+                          out_channels=self.in_channels // 2,
                           kernel_size=5,
                           stride=1,
                           padding=2,
-                          bias=False), nn.BatchNorm2d(self.in_channels))
+                          bias=False), nn.BatchNorm2d(self.in_channels // 2))
             self.stem_coord = nn.Sequential(
                 nn.Conv2d(in_channels=3,
-                          out_channels=self.in_channels,
+                          out_channels=self.in_channels // 2,
                           kernel_size=5,
                           stride=1,
                           padding=2,
-                          bias=False), nn.BatchNorm2d(self.in_channels))
+                          bias=False), nn.BatchNorm2d(self.in_channels // 2))
         else:
             self.stem = nn.Sequential(
                 nn.Conv2d(in_channels=in_dim,
                           out_channels=self.in_channels,
-                          kernel_size=5,
+                          kernel_size=7,
                           stride=1,
-                          padding=2,
+                          padding=3,
                           bias=False), nn.BatchNorm2d(self.in_channels),
                 nn.LeakyReLU(inplace=True))
 
@@ -275,7 +275,8 @@ class CoordResNet(nn.Module):
         outs = []
         coord = x[:, 3:].clone()
         if self.dedifferential:
-            x = self.stem_rgb(x[:, :3]) + self.stem_coord(coord)
+            # x = self.stem_rgb(x[:, :3]) + self.stem_coord(coord)
+            x = torch.cat([self.stem_rgb(x[:, :3]), self.stem_coord(coord)], 1)
             x = F.leaky_relu(x, inplace=True)
         else:
             x = self.stem(x)
