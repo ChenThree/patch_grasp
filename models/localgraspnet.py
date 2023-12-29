@@ -22,6 +22,7 @@ from .pointnet import PointNetfeat
 from .pointnn import PosE_Initial
 from .repsurf import RepSurf
 from .resnet import BasicBlock, BottleNeck, HGGDResNet, RepSurfResNet, ResNet, CoordResNet
+from .TVconv import MobileNetV2
 
 eps = 1e-6
 
@@ -212,7 +213,7 @@ class PatchMultiGraspNet(nn.Module):
                  feat_dim=256,
                  anchor_w=70.0,
                  dropout_p=0.2,
-                 mode='resnet',
+                 mode='mobilenet',
                  model_type='small',
                  xyz_mode=None,
                  use_info=False):
@@ -236,7 +237,7 @@ class PatchMultiGraspNet(nn.Module):
             logging.info(f'Patchnet with pos xyz encode == {self.embed_dim}')
         elif xyz_mode == 'repsurf':
             self.embed_dim = 8
-            self.patch_dim = self.embed_dim + 9
+            self.patch_dim = self.embed_dim + 6
             self.rgb_embed = nn.Identity()
             self.xyz_encode = RepSurf(dim=self.embed_dim)
             logging.info(
@@ -289,8 +290,12 @@ class PatchMultiGraspNet(nn.Module):
                                        num_blocks=num_blocks)
             if blocks_dict[model_type] is BottleNeck:
                 feat_dim *= 4
+        elif mode == 'mobilenet':
+            width_dict = {'tiny': 0.5, 'small': 1.0, 'base': 2.0}
+            self.backbone = MobileNetV2(in_dim=self.patch_dim,
+                                        feat_dim=feat_dim,
+                                        width_mul=width_dict[model_type])
         elif mode == 'convnext':
-            logging.info('Using convnext for patchgraspnet')
             num_planes = [int(feat_dim * 1.5) // 2**(3 - i) for i in range(4)]
             num_blocks_dict = {
                 'small': [2, 2, 2, 2],
@@ -309,7 +314,6 @@ class PatchMultiGraspNet(nn.Module):
                                      drop_path_rate=0.1,
                                      layer_scale_init_value=1e-6)
         elif mode == 'internimage':
-            logging.info('Using internimage for patchgraspnet')
             num_blocks_dict = {
                 'small': [2, 2, 2, 2],
                 'base': [3, 3, 9, 3],
