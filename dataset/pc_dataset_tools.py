@@ -5,6 +5,7 @@ from typing import List
 import numpy as np
 import torch
 import torch.nn.functional as F
+from torchvision.transforms.functional import rotate
 from matplotlib import pyplot as plt
 from numba import njit
 from pytorch3d.ops import ball_query, knn_points, sample_farthest_points
@@ -267,7 +268,8 @@ def process_local_data(data_list,
                        mode='fps',
                        thres=-1.0,
                        sample_fullpc=True,
-                       aug=False):
+                       aug_rot=False,
+                       aug_scale=True):
     # get local data
     all_partial_pcs = None
     all_full_pcs = None
@@ -381,12 +383,47 @@ def process_local_data(data_list,
         all_partial_pcs = all_partial_pcs.to('cuda', torch.float32)
     if cur_full_pcs is not None:
         all_full_pcs = all_full_pcs.to('cuda', torch.float32)
-    if aug:
-        raise NotImplementedError
+    total_labels = total_labels.to('cuda', torch.float32)
+
+    # data augmentation
+    if aug_rot or aug_scale:
+        # apply rotation to local patches
+        # if aug_rot:
+        #     # only rotate for 90 degrees to remain square input
+        #     angle = 90 * randint
+
+        # rescale local region for different possible anchor
+        # only zoom for label consistency
+        if aug_scale:
+            # not applied to total_labels, because only use its rotation
+            scale = torch.rand(len(gg_labels), device='cuda')
+            scale = (2**scale)[:, None]  # (B, 1) (1 ~ 2)
+            all_centers *= scale
+            # rgb z gtz xy, only need to aug z
+            all_patches[..., 3:5] *= scale[:, None, None]
+            if all_partial_pcs is not None:
+                all_partial_pcs *= scale[:, None]
+                all_full_pcs *= scale[:, None]
+            for i in range(len(gg_labels)):
+                if len(gg_labels[i]) == 0:
+                    continue
+                # x y z theta gamma beta width_2d score width_6d
+                # offset
+                gg_labels[i][:, :3] *= scale[i].cpu().numpy()
+                # width
+                gg_labels[i][:, -1:] *= scale[i].cpu().numpy()
+                # filter only remaining valid grasps
+                # offset filter
+                mask = (gg_labels[i][:, :3]**2).sum(1) < 0.02**2
+                gg_labels[i] = gg_labels[i][mask]
+                # width filter
+                mask = (gg_labels[i][:, -1] < 0.16)
+                gg_labels[i] = gg_labels[i][mask]
     return all_centers, all_patches, all_partial_pcs, all_full_pcs, gg_labels, total_labels
 
 
 def get_local_data_fps(localpaths, group_num, center_num):
+
     # get local data
     all_partial_pcs = torch.zeros((0, group_num, 3),
                                   dtype=torch.float32,
