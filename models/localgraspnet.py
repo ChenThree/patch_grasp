@@ -19,7 +19,7 @@ from .mixer import MLPMixer, Permutator
 from .ml_decoder import GroupFC, MLDecoder
 from .pointmlp import Model as PointMLP
 from .pointnet import PointNetfeat
-from .pointnn import PosE_Initial
+from .pos_encode import PosE_Initial
 from .repsurf import RepSurf
 from .resnet import BasicBlock, BottleNeck, HGGDResNet, RepSurfResNet, ResNet, CoordResNet
 from .TVconv import MobileNetV2
@@ -227,13 +227,13 @@ class PatchMultiGraspNet(nn.Module):
         self.use_info = use_info
         logging.info(f'Localnet use_info is set to {use_info}')
         if xyz_mode == 'pos_encode':
-            self.embed_dim = 24
-            self.patch_dim = self.embed_dim + 6
+            self.embed_dim = 72
+            self.patch_dim = 3 + self.embed_dim  # rgb + pos_encoding
             self.rgb_embed = nn.Identity()
             self.xyz_encode = PosE_Initial(in_dim=3,
                                            out_dim=self.embed_dim,
                                            alpha=100,
-                                           beta=1000)
+                                           beta=10)
             logging.info(f'Patchnet with pos xyz encode == {self.embed_dim}')
         elif xyz_mode == 'repsurf':
             self.embed_dim = 8
