@@ -269,7 +269,7 @@ def process_local_data(data_list,
                        thres=-1.0,
                        sample_fullpc=True,
                        aug_rot=False,
-                       aug_scale=True):
+                       aug_scale=False):
     # get local data
     all_partial_pcs = None
     all_full_pcs = None

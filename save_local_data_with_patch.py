@@ -86,7 +86,7 @@ parser.add_argument(
     '--savedir',
     type=str,
     default=
-    f'/ssd1/grasp_group/local_data_{camera}_obj_sig8x0.1_{alpha}-{beta}_512xpatch64_half_adapt',
+    f'/ssd2/grasp_group/local_data_{camera}_obj_sig8x0.1_{alpha}-{beta}_512xpatch64_half_adapt',
     help='Data saving directory')
 parser.add_argument('--logdir',
                     type=str,

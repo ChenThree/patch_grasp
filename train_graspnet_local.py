@@ -362,6 +362,7 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
         local_centers, local_patches, local_partialpcs, local_gtpcs, gg_labels, total_labels = process_local_data(
             data_list, args.group_num, args.center_num, mode='fps')
 
+        # rgb z gtz xy
         local_rgbs = local_patches[..., :3]
         local_xys = local_patches[..., 5:]
         if args.use_fullpc:
