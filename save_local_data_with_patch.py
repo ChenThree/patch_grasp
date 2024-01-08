@@ -1,36 +1,28 @@
 import logging
-from time import time
 
 import cv2
-import h5py
 import numpy as np
-import open3d as o3d
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import torch.utils.data
-from matplotlib import pyplot as plt
-from numba import njit
-from PIL import Image
 from scipy.ndimage import gaussian_filter
-from torchsummary import summary
 from tqdm import tqdm
 
 from dataset.config import camera, get_camera_intrinsic
-from dataset.evaluation import detect_2d_grasp, select_2d_center
 from dataset.grasp import RectGraspGroup
 from dataset.graspnet_dataset import GraspnetPointDataset
 from dataset.pc_dataset_tools import (center2dtopc, data_process,
-                                      get_center_group_label, get_local_patches)
-from models.anchornet import AnchorGraspNet
+                                      get_center_group_label)
 from train_utils import *
 
-use_objmask = False
+use_objmask = True
 with_pc = True
+# our gripper setting, all following hyperparameters should be changed in the same time
 gripper_width = 0.07  # make -1 < log(width) < 1
-anchor_z = 20.0  # set due to data set grasp pos distribution, should be fixed
-alpha = 0.04  # norm grasp space center range in milimeter
-beta = 0.06  # patch size (beta, 2 * beta) in milimeter
+anchor_z = 20.0  # set due to data set grasp pos distribution
+alpha = 0.02  # norm grasp space center range in meter
+beta = 0.07  # patch size (beta / 2, beta * 2) in meter
 # larger -> larger perceptive region, samller -> better preserver regional features
 
 parser = argparse.ArgumentParser()
@@ -66,8 +58,8 @@ parser.add_argument('--local-data-path',
 # 2d
 parser.add_argument('--input-h', type=int, default=360)
 parser.add_argument('--input-w', type=int, default=640)
-parser.add_argument('--sigma', type=int, default=64)
-parser.add_argument('--thres', type=float, default=0.5)  # center sample thres
+parser.add_argument('--sigma', type=int, default=8)
+parser.add_argument('--thres', type=float, default=0.1)  # center sample thres
 parser.add_argument('--ratio', type=int, default=8)
 parser.add_argument('--anchor-k', type=int, default=6)
 parser.add_argument('--anchor-z', type=float, default=20)
@@ -79,7 +71,7 @@ parser.add_argument('--min-dis', type=int,
 
 # pc
 parser.add_argument('--all-points-num', type=int, default=25600)
-parser.add_argument('--center-num', type=int, default=256)
+parser.add_argument('--center-num', type=int, default=512)
 parser.add_argument('--group-num', type=int, default=512)
 parser.add_argument('--local-grasp-num', type=int, default=1000)
 
@@ -94,7 +86,7 @@ parser.add_argument(
     '--savedir',
     type=str,
     default=
-    f'/ssd2/grasp_group/local_data_{camera}_random_sig64x0.5_{alpha}-{beta}_256xpatch64_half_adapt',
+    f'/ssd1/grasp_group/local_data_{camera}_obj_sig8x0.1_{alpha}-{beta}_512xpatch64_half_adapt',
     help='Data saving directory')
 parser.add_argument('--logdir',
                     type=str,
@@ -185,7 +177,8 @@ def process(epoch, train_data: torch.utils.data.DataLoader, args):
         rect_gg = RectGraspGroup(centers=centers,
                                  depths=anchor_z *
                                  (2 * np.random.rand(args.center_num) - 1))
-        random_grasp_widths = beta * (np.random.rand(args.center_num) + 1)
+        random_grasp_widths = beta * 2**(2 * np.random.rand(args.center_num) -
+                                         1)
 
         rect_ggs = [rect_gg]
         if with_pc:
@@ -271,14 +264,14 @@ def process(epoch, train_data: torch.utils.data.DataLoader, args):
                                       align_corners=False)
         local_patches = local_patches.cpu().numpy().transpose(0, 3, 2, 1)
 
-        # pp = local_patches.transpose(0, 2, 3, 1)
+        # print(local_patches.shape)
         # idx = random.randint(0, 40)
         # plt.subplot(131)
         # plt.imshow(rgbd.cpu().numpy().transpose(1, 2, 0)[..., :3])
         # plt.subplot(132)
-        # plt.imshow(pp[idx, ..., :3])
+        # plt.imshow(local_patches[idx, ..., :3])
         # plt.subplot(133)
-        # plt.imshow(pp[idx, ..., -3])
+        # plt.imshow(local_patches[idx, ..., -3])
         # plt.savefig('local_patch.png', dpi=400)
         # from time import sleep
         # sleep(1)
@@ -320,12 +313,14 @@ def process(epoch, train_data: torch.utils.data.DataLoader, args):
         if not os.path.exists(scene_dir):
             os.makedirs(scene_dir)
 
+        centers = valid_local_centers[0].cpu().numpy().astype(np.float32)
         cur_grasps = np.array(gg_labels, dtype=object)
+
         file_path = os.path.join(scene_dir, f'{anno_idx}.npz')
         if with_pc:
             np.savez(
                 file_path,
-                centers=valid_local_centers[0].cpu().numpy().astype(np.float32),
+                centers=centers,
                 pcs=pc_group.astype(np.float16),
                 full_pcs=fullpc_group.astype(np.float16),
                 patches=local_patches.astype(np.float16),
