@@ -129,6 +129,13 @@ parser.add_argument('--local-k', type=int, default=10)
 parser.add_argument('--local-thres', type=float, default=0.01)
 parser.add_argument('--rotation-num', type=int, default=1)
 
+# evaluate
+parser.add_argument(
+    '--multi-scale',
+    action='store_true',
+    help=
+    'whether to conduct evaluation on different sizes as scaled-balanced grasp')
+
 # others
 parser.add_argument('--logdir',
                     type=str,
@@ -567,29 +574,56 @@ def inference():
     )
 
 
-def evaluate(save_folder):
+def evaluate(save_folder, multi_scale=False):
     # res = np.load('temp_result.npy')
     ge = GraspNetEval(root=args.scene_path,
                       camera=camera,
                       split=(args.scene_l, args.scene_r))
-    res, ap, colli = ge.eval_scene_lr(args.dump_dir,
-                                      args.scene_l,
-                                      args.scene_r,
-                                      proc=args.num_workers)
-    np.save(os.path.join(save_folder, 'temp_result.npy'), res)
-    # get ap 0.8 and ap 0.4
-    aps = res.mean(0).mean(0).mean(0)
-    logging.info(f'Scene: {args.scene_l} ~ {args.scene_r}')
-    logging.info(f'colli == {colli}')
-    logging.info(f'ap == {ap}')
-    logging.info(f'ap0.8 == {aps[3]}')
-    logging.info(f'ap0.4 == {aps[1]}')
-    # log results for each part
-    if args.scene_l == 100 and args.scene_r == 190:
-        scene_aps = res.mean(-1).mean(-1).mean(-1)
-        logging.info(f'seen == {scene_aps[:30].mean()}')
-        logging.info(f'similar == {scene_aps[30:60].mean()}')
-        logging.info(f'novel == {scene_aps[60:].mean()}')
+    if multi_scale:
+        # eval different scales
+        for scale in ['small', 'medium', 'large']:
+            logging.info(f'Current evaluating scale: {scale}')
+            res, ap, colli = ge.eval_scene_lr(args.dump_dir,
+                                              args.scene_l,
+                                              args.scene_r,
+                                              scale=scale,
+                                              proc=args.num_workers)
+            np.save(os.path.join(save_folder, f'temp_result_{scale}.npy'), res)
+            # get ap 0.8 and ap 0.4
+            aps = res.mean(0).mean(0).mean(0)
+            logging.info(f'colli == {colli}')
+            logging.info(f'ap == {ap}  ap0.8 == {aps[3]}  ap0.4 == {aps[1]}')
+        # eval all scale
+        res, ap, colli = ge.eval_scene_lr(args.dump_dir,
+                                          args.scene_l,
+                                          args.scene_r,
+                                          scale=scale,
+                                          proc=args.num_workers)
+        np.save(os.path.join(save_folder, f'temp_result.npy'), res)
+        # get ap 0.8 and ap 0.4
+        aps = res.mean(0).mean(0).mean(0)
+        logging.info(f'Scene: {args.scene_l} ~ {args.scene_r}')
+        logging.info(f'colli == {colli}')
+        logging.info(f'ap == {ap}  ap0.8 == {aps[3]}  ap0.4 == {aps[1]}')
+    else:
+        res, ap, colli = ge.eval_scene_lr(args.dump_dir,
+                                          args.scene_l,
+                                          args.scene_r,
+                                          proc=args.num_workers)
+        np.save(os.path.join(save_folder, 'temp_result.npy'), res)
+        # get ap 0.8 and ap 0.4
+        aps = res.mean(0).mean(0).mean(0)
+        logging.info(f'Scene: {args.scene_l} ~ {args.scene_r}')
+        logging.info(f'colli == {colli}')
+        logging.info(f'ap == {ap}')
+        logging.info(f'ap0.8 == {aps[3]}')
+        logging.info(f'ap0.4 == {aps[1]}')
+        # log results for each part
+        if args.scene_l == 100 and args.scene_r == 190:
+            scene_aps = res.mean(-1).mean(-1).mean(-1)
+            logging.info(f'seen == {scene_aps[:30].mean()}')
+            logging.info(f'similar == {scene_aps[30:60].mean()}')
+            logging.info(f'novel == {scene_aps[60:].mean()}')
 
 
 if __name__ == '__main__':
@@ -642,4 +676,4 @@ if __name__ == '__main__':
     logging.getLogger('').addHandler(console)
 
     inference()
-    evaluate(save_folder)
+    evaluate(save_folder, multi_scale=args.multi_scale)
