@@ -172,6 +172,8 @@ class EquiResNet(nn.Module):
         super().__init__()
         # mul 4 for BottleNeck to get the same dim as BasicBlock
         self.block = block
+        for i in range(len(num_planes)):
+            num_planes[i] //= N
         self.in_channels = num_planes[
             0] * 4 if block is BottleNeck else num_planes[0]
         self.conv_blocks = nn.ModuleList()
@@ -205,32 +207,7 @@ class EquiResNet(nn.Module):
                     enn.FieldType(self.r2_act, self.in_channels * [self.rep])),
             )
         else:
-            if dedifferential:
-                self.stem_rgb = nn.Sequential(
-                    nn.Conv2d(in_channels=3,
-                              out_channels=self.in_channels // 2,
-                              kernel_size=5,
-                              stride=1,
-                              padding=2,
-                              bias=False),
-                    nn.BatchNorm2d(self.in_channels // 2))
-                self.stem_feat = nn.Sequential(
-                    nn.Conv2d(in_channels=in_dim - 3,
-                              out_channels=self.in_channels // 2,
-                              kernel_size=5,
-                              stride=1,
-                              padding=2,
-                              bias=False),
-                    nn.BatchNorm2d(self.in_channels // 2))
-            else:
-                self.stem = nn.Sequential(
-                    nn.Conv2d(in_channels=in_dim,
-                              out_channels=self.in_channels,
-                              kernel_size=7,
-                              stride=1,
-                              padding=3,
-                              bias=False), nn.BatchNorm2d(self.in_channels),
-                    nn.LeakyReLU(inplace=True))
+            raise NotImplementedError
 
         for i in range(len(num_blocks)):
             self.conv_blocks.append(
@@ -260,17 +237,19 @@ class EquiResNet(nn.Module):
             x = self.stem(x)
         for i in range(len(self.conv_blocks)):
             x = self.conv_blocks[i](x)
-            outs.append(x)
+            outs.append(x.tensor)
         return outs
 
 
 if __name__ == '__main__':
     torch.backends.cudnn.benchmark = True
     from thop import clever_format, profile
-    net = ResNet(EquiResBlock,
-                 in_dim=6,
-                 num_blocks=[2, 2, 2, 2],
-                 num_planes=[32, 64, 128, 256])
+    N = 8
+    net = EquiResNet(EquiResBlock,
+                     in_dim=6,
+                     N=N,
+                     num_blocks=[2, 2, 2, 2],
+                     num_planes=[32, 64, 128, 256])
     net = net.cuda()
     net.eval()
 

@@ -251,7 +251,7 @@ class PatchMultiGraspNet(nn.Module):
                 'Standalone xyz_encode is not needed when use repsurfresnet!')
         # feature extractor
         logging.info(f'Using {mode}-{model_type}')
-        if mode in ['resnet', 'coordresnet', 'repsurfresnet']:
+        if mode in ['resnet', 'coordresnet', 'repsurfresnet', 'e2cnnresnet']:
             num_planes = [feat_dim // 2**(3 - i) for i in range(4)]
             blocks_dict = {
                 'tiny': BasicBlock,
