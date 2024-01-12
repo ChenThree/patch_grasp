@@ -180,8 +180,6 @@ class EquiResNet(nn.Module):
         self.dedifferential = dedifferential
 
         if block is EquiResBlock:
-            self.dedifferential = False
-
             if flip:
                 self.r2_act = gspaces.FlipRot2dOnR2(N=N)
             else:
@@ -193,19 +191,48 @@ class EquiResNet(nn.Module):
                     self.rep = self.r2_act.quotient_repr(2)
             else:
                 self.rep = self.r2_act.regular_repr
-            self.stem = nn.Sequential(
-                enn.R2Conv(enn.FieldType(self.r2_act,
-                                         in_dim * [self.r2_act.trivial_repr]),
-                           enn.FieldType(self.r2_act,
-                                         self.in_channels * [self.rep]),
-                           kernel_size=3,
-                           padding=1,
-                           initialize=initialize),
-                enn.InnerBatchNorm(
-                    enn.FieldType(self.r2_act, self.in_channels * [self.rep])),
-                enn.ReLU(
-                    enn.FieldType(self.r2_act, self.in_channels * [self.rep])),
-            )
+
+            if self.dedifferential:
+                self.embed_rgb = nn.Sequential(
+                    nn.Conv2d(in_channels=3,
+                              out_channels=N * self.in_channels // 2,
+                              kernel_size=1,
+                              stride=1,
+                              bias=False),
+                    nn.BatchNorm2d(N * self.in_channels // 2))
+                self.embed_coord = nn.Sequential(
+                    nn.Conv2d(in_channels=3,
+                              out_channels=N * self.in_channels // 2,
+                              kernel_size=1,
+                              stride=1,
+                              bias=False),
+                    nn.BatchNorm2d(N * self.in_channels // 2))
+                in_feat_type = enn.FieldType(self.r2_act,
+                                             self.in_channels * [self.rep])
+                self.stem = enn.SequentialModule(
+                    enn.R2Conv(enn.FieldType(
+                        self.r2_act,
+                        N * self.in_channels * [self.r2_act.trivial_repr]),
+                               in_feat_type,
+                               kernel_size=5,
+                               padding=2,
+                               initialize=initialize),
+                    enn.InnerBatchNorm(in_feat_type),
+                    enn.ReLU(in_feat_type),
+                )
+            else:
+                in_feat_type = enn.FieldType(self.r2_act,
+                                             self.in_channels * [self.rep])
+                self.stem = enn.SequentialModule(
+                    enn.R2Conv(enn.FieldType(
+                        self.r2_act, in_dim * [self.r2_act.trivial_repr]),
+                               in_feat_type,
+                               kernel_size=5,
+                               padding=2,
+                               initialize=initialize),
+                    enn.InnerBatchNorm(in_feat_type),
+                    enn.ReLU(in_feat_type),
+                )
         else:
             raise NotImplementedError
 
@@ -224,16 +251,20 @@ class EquiResNet(nn.Module):
     def forward(self, x):
         outs = []
         if self.dedifferential:
-            x = torch.cat([self.stem_rgb(x[:, :3]),
-                           self.stem_feat(x[:, 3:])], 1)
-            # x = self.stem_rgb(x[:, :3]) + self.stem_feat(x[:, 3:])
-            x = F.leaky_relu(x, inplace=True)
+            x = torch.cat(
+                [self.embed_rgb(x[:, :3]),
+                 self.embed_coord(x[:, 3:])], 1)
+            x = F.relu(x, inplace=True)
+            x = enn.GeometricTensor(
+                x,
+                enn.FieldType(self.r2_act,
+                              x.shape[1] * [self.r2_act.trivial_repr]))
+            x = self.stem(x)
         else:
-            if self.block is EquiResBlock:
-                x = enn.GeometricTensor(
-                    x,
-                    enn.FieldType(self.r2_act,
-                                  x.shape[1] * [self.r2_act.trivial_repr]))
+            x = enn.GeometricTensor(
+                x,
+                enn.FieldType(self.r2_act,
+                              x.shape[1] * [self.r2_act.trivial_repr]))
             x = self.stem(x)
         for i in range(len(self.conv_blocks)):
             x = self.conv_blocks[i](x)
