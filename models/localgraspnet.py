@@ -22,6 +22,7 @@ from .pointnet import PointNetfeat
 from .pos_encode import PosE_Initial
 from .repsurf import RepSurf
 from .resnet import BasicBlock, BottleNeck, HGGDResNet, RepSurfResNet, ResNet, CoordResNet
+from .e2cnn_resnet import EquiResNet, EquiResBlock
 from .TVconv import MobileNetV2
 
 eps = 1e-6
@@ -282,6 +283,11 @@ class PatchMultiGraspNet(nn.Module):
                                             in_dim=self.patch_dim,
                                             num_planes=num_planes,
                                             num_blocks=num_blocks)
+            elif mode == 'e2cnnresnet':
+                self.backbone = EquiResNet(EquiResBlock,
+                                           in_dim=self.patch_dim,
+                                           num_planes=num_planes,
+                                           num_blocks=num_blocks)
             else:
                 self.backbone = ResNet(blocks_dict[model_type],
                                        in_dim=self.patch_dim,
