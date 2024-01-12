@@ -187,7 +187,7 @@ def parse_args():
         help='The number of oriented anchor boxes with different angles')
     parser.add_argument('--anchor-w',
                         type=float,
-                        default=70.0,
+                        default=100.0,
                         help='The default width of the local width pred')
     parser.add_argument('--anchor-z',
                         type=float,

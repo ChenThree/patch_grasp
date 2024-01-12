@@ -75,7 +75,7 @@ class PointMultiGraspNet(nn.Module):
                  pos_blocks=[1, 1],
                  k_neighbors=[16, 16],
                  reducers=[4, 4],
-                 anchor_w=70.0,
+                 anchor_w=100.0,
                  dropout_p=0.2,
                  mode='pointmlp'):
         super().__init__()
@@ -210,7 +210,7 @@ class PatchMultiGraspNet(nn.Module):
                  k_cls,
                  theta_k_cls=6,
                  feat_dim=256,
-                 anchor_w=70.0,
+                 anchor_w=100.0,
                  dropout_p=0.2,
                  mode='mobilenet',
                  model_type='small',
