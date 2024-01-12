@@ -19,10 +19,11 @@ from train_utils import *
 use_objmask = True
 with_pc = True
 # our gripper setting, all following hyperparameters should be changed in the same time
-gripper_width = 0.07  # make -1 < log(width) < 1
+gripper_width = 0.10  # make -1 < log(width) < 1
 anchor_z = 20.0  # set due to data set grasp pos distribution
 alpha = 0.02  # norm grasp space center range in meter
-beta = 0.07  # patch size (beta / 2, beta * 2) in meter
+random_size = False
+beta = 0.10  # patch size (beta / 2, beta) in meter
 # larger -> larger perceptive region, samller -> better preserver regional features
 
 parser = argparse.ArgumentParser()
@@ -35,9 +36,10 @@ parser.add_argument('--scene-l', type=int, default=0)
 parser.add_argument('--scene-r', type=int, default=101)
 parser.add_argument('--grasp-count', type=int, default=5000)
 parser.add_argument('--num-workers', type=int, default=4)
-parser.add_argument('--dataset-path',
-                    type=str,
-                    default=f'/data/grasp_group/6dto2drefine_{camera}_dense')
+parser.add_argument(
+    '--dataset-path',
+    type=str,
+    default=f'/data/grasp_group/6dto2drefine_{camera}_0.01x30x0.01~0.15')
 parser.add_argument('--scene-path',
                     type=str,
                     default='/ssd1/grasp_group/graspnet')
@@ -71,7 +73,7 @@ parser.add_argument('--min-dis', type=int,
 
 # pc
 parser.add_argument('--all-points-num', type=int, default=25600)
-parser.add_argument('--center-num', type=int, default=512)
+parser.add_argument('--center-num', type=int, default=256)
 parser.add_argument('--group-num', type=int, default=512)
 parser.add_argument('--local-grasp-num', type=int, default=1000)
 
@@ -82,12 +84,12 @@ parser.add_argument('--adaptive-patch',
                     help='whether to use adaptive local patch grid size')
 
 # others
-parser.add_argument(
-    '--savedir',
-    type=str,
-    default=
-    f'/ssd2/grasp_group/local_data_{camera}_obj_sig8x0.1_{alpha}-{beta}_512xpatch64_half_adapt',
-    help='Data saving directory')
+size_str = f'{beta}' if random_size else f'fixed{beta}'
+dir_name = f'local_{camera}_obj_{alpha}-{size_str}_256x64'
+parser.add_argument('--savedir',
+                    type=str,
+                    default=f'/ssd2/grasp_group/{dir_name}',
+                    help='Data saving directory')
 parser.add_argument('--logdir',
                     type=str,
                     default='./logs/',
@@ -177,8 +179,11 @@ def process(epoch, train_data: torch.utils.data.DataLoader, args):
         rect_gg = RectGraspGroup(centers=centers,
                                  depths=anchor_z *
                                  (2 * np.random.rand(args.center_num) - 1))
-        random_grasp_widths = beta * 2**(2 * np.random.rand(args.center_num) -
-                                         1)
+        if random_size:
+            random_grasp_widths = beta * 2**(np.random.rand(args.center_num) -
+                                             1)
+        else:
+            random_grasp_widths = np.full((args.center_num, ), beta)
 
         rect_ggs = [rect_gg]
         if with_pc:

@@ -55,9 +55,8 @@ def get_grasp_infos(theta_cls, theta_offset, width_reg):
     anchors = theta_cls.sigmoid().clip(eps, 1 - eps).max(1)[1]  # (B, 1)
     anchors = anchors.unsqueeze(1)
     da = torch.gather(theta_offset.clip(-0.5, 0.5), dim=1, index=anchors)
-    dw = torch.gather(width_reg, dim=1, index=anchors)
     # get normalized w
-    w = torch.exp(dw)
+    w = torch.gather(width_reg, dim=1, index=anchors).clip(0, 1)
     # get theta
     theta_range = torch.pi
     anchor_step = theta_range / theta_cls.shape[1]

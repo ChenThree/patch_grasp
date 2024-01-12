@@ -69,7 +69,8 @@ def get_thetas_widths(theta_cls, theta_offset, width_reg, anchor_w,
             thetas = np.hstack((thetas, np.array([theta])))
             # normalize
             dw = width_reg[i, anchor_cls]
-            w = anchor_w * np.exp(dw) / 1e3
+            # w = anchor_w * np.exp(dw) / 1e3
+            w = anchor_w * dw / 1e3
 
             widths_6d = np.hstack((widths_6d, np.array([w])))
 

@@ -167,7 +167,9 @@ def compute_theta_width_loss(pred_theta_cls,
             g_pos = g_pos.astype(np.int64)  # (graspnum,)
 
             # using normalized grasp space
-            width_reg = np.log(gg_label[:, -1] * 1e3 / anchor_w)
+            # width_reg = np.log(gg_label[:, -1] * 1e3 / anchor_w)
+            # width_reg = np.log(gg_label[:, -1] * 1e3 / anchor_w)
+            width_reg = np.clip(gg_label[:, -1] * 1e3 / anchor_w, 0, 1)
 
             np.add.at(cls_labels[i], g_pos, 1)
             np.add.at(offset_labels[i], g_pos, theta_offset)

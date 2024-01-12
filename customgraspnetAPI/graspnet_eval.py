@@ -106,7 +106,8 @@ class GraspNetEval(GraspNet):
                    TOP_K=50,
                    return_list=True,
                    vis=False,
-                   max_width=0.1):
+                   max_width=0.1,
+                   scale=None):
         """**Input:**
 
         - scene_id: int of the scene index.
@@ -162,7 +163,20 @@ class GraspNetEval(GraspNet):
             max_width_mask = (gg_array[:, 1] > max_width)
             gg_array[min_width_mask, 1] = 0
             gg_array[max_width_mask, 1] = max_width
-            grasp_group.grasp_group_array = gg_array
+            # eval different scale results
+            if scale is not None:
+                if scale == 'small':
+                    width_mask = (gg_array[:, 1] < 0.04)
+                elif scale == 'medium':
+                    width_mask = (gg_array[:, 1] >= 0.04) & (gg_array[:, 1]
+                                                             < 0.07)
+                elif scale == 'large':
+                    width_mask = (gg_array[:, 1] >= 0.07)
+                else:
+                    raise ValueError
+                grasp_group.grasp_group_array = gg_array[width_mask]
+            else:
+                grasp_group.grasp_group_array = gg_array
 
             grasp_list, score_list, collision_mask_list = eval_grasp(
                 grasp_group,
@@ -233,9 +247,9 @@ class GraspNetEval(GraspNet):
             collision_list_list.append(collision_mask_list)
 
             #calculate AP
-            print('score list ==', score_list)
-            print('colli ==',
-                  collision_mask_list.sum() / len(collision_mask_list))
+            # print('score list ==', score_list)
+            # print('colli ==',
+            #       collision_mask_list.sum() / len(collision_mask_list))
             # sort for highest score
             # score_list = np.sort(score_list)[::-1]
             grasp_accuracy = np.zeros((TOP_K, len(list_coe_of_friction)))
@@ -259,7 +273,7 @@ class GraspNetEval(GraspNet):
         else:
             return scene_accuracy, grasp_list_list, score_list_list, collision_list_list
 
-    def parallel_eval_scenes(self, scene_ids, dump_folder, proc=2):
+    def parallel_eval_scenes(self, scene_ids, dump_folder, scale=None, proc=2):
         """**Input:**
 
         - scene_ids: list of int of scene index.
@@ -277,7 +291,8 @@ class GraspNetEval(GraspNet):
         res_list = []
         for scene_id in scene_ids:
             res_list.append(
-                p.apply_async(self.eval_scene, (scene_id, dump_folder)))
+                p.apply_async(self.eval_scene, (scene_id, dump_folder),
+                              {'scale': scale}))
         p.close()
         p.join()
         scene_acc_list = []
@@ -288,9 +303,10 @@ class GraspNetEval(GraspNet):
             scene_colli_list.append(cur_list[-1])
         return scene_acc_list, scene_colli_list
 
-    def eval_scene_lr(self, dump_folder, l, r, proc=2):
+    def eval_scene_lr(self, dump_folder, l, r, scale=None, proc=2):
         acc, colli = self.parallel_eval_scenes(scene_ids=list(range(l, r)),
                                                dump_folder=dump_folder,
+                                               scale=scale,
                                                proc=proc)
         res = np.array(acc)
         ap = np.mean(res)

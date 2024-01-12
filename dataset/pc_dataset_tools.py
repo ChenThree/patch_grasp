@@ -267,8 +267,9 @@ def process_local_data(data_list,
                        center_num,
                        mode='fps',
                        thres=-1.0,
+                       min_width=0.01,
+                       max_width=0.10,
                        sample_fullpc=True,
-                       aug_rot=False,
                        aug_scale=False):
     # get local data
     all_partial_pcs = None
@@ -358,6 +359,13 @@ def process_local_data(data_list,
 
         gg_labels.extend(cur_grasps[mask])
 
+    # mask grasp with max width
+    for i in range(len(gg_labels)):
+        if len(gg_labels[i]) > 0:
+            width_mask = (gg_labels[i][:, -1]
+                          > min_width) & (gg_labels[i][:, -1] < max_width)
+            gg_labels[i] = gg_labels[i][width_mask]
+
     # fps if necessary
     if all_partial_pcs is not None:
         if all_partial_pcs.shape[1] > group_num:
@@ -386,39 +394,31 @@ def process_local_data(data_list,
     total_labels = total_labels.to('cuda', torch.float32)
 
     # data augmentation
-    if aug_rot or aug_scale:
-        # apply rotation to local patches
-        # if aug_rot:
-        #     # only rotate for 90 degrees to remain square input
-        #     angle = 90 * randint
-
-        # rescale local region for different possible anchor
-        # only zoom for label consistency
-        if aug_scale:
-            # not applied to total_labels, because only use its rotation
-            scale = torch.rand(len(gg_labels), device='cuda')
-            scale = (2**scale)[:, None]  # (B, 1) (1 ~ 2)
-            all_centers *= scale
-            # rgb z gtz xy, only need to aug z
-            all_patches[..., 3:5] *= scale[:, None, None]
-            if all_partial_pcs is not None:
-                all_partial_pcs *= scale[:, None]
-                all_full_pcs *= scale[:, None]
-            for i in range(len(gg_labels)):
-                if len(gg_labels[i]) == 0:
-                    continue
-                # x y z theta gamma beta width_2d score width_6d
-                # offset
-                gg_labels[i][:, :3] *= scale[i].cpu().numpy()
-                # width
-                gg_labels[i][:, -1:] *= scale[i].cpu().numpy()
-                # filter only remaining valid grasps
-                # offset filter
-                mask = (gg_labels[i][:, :3]**2).sum(1) < 0.02**2
-                gg_labels[i] = gg_labels[i][mask]
-                # width filter
-                mask = (gg_labels[i][:, -1] < 0.16)
-                gg_labels[i] = gg_labels[i][mask]
+    if aug_scale:
+        # not applied to total_labels, because only use its rotation
+        scale = torch.rand(len(gg_labels), device='cuda')
+        scale = (2**scale)[:, None]  # (B, 1) (1 ~ 2)
+        all_centers *= scale
+        # rgb z gtz xy, only need to aug z
+        all_patches[..., 3:5] *= scale[:, None, None]
+        if all_partial_pcs is not None:
+            all_partial_pcs *= scale[:, None]
+            all_full_pcs *= scale[:, None]
+        for i in range(len(gg_labels)):
+            if len(gg_labels[i]) == 0:
+                continue
+            # x y z theta gamma beta width_2d score width_6d
+            # offset
+            gg_labels[i][:, :3] *= scale[i].cpu().numpy()
+            # width
+            gg_labels[i][:, -1:] *= scale[i].cpu().numpy()
+            # filter only remaining valid grasps
+            # offset filter
+            mask = (gg_labels[i][:, :3]**2).sum(1) < 0.02**2
+            gg_labels[i] = gg_labels[i][mask]
+            # width filter
+            mask = (gg_labels[i][:, -1] < 0.16)
+            gg_labels[i] = gg_labels[i][mask]
     return all_centers, all_patches, all_partial_pcs, all_full_pcs, gg_labels, total_labels
 
 
