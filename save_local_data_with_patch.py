@@ -16,13 +16,14 @@ from dataset.pc_dataset_tools import (center2dtopc, data_process,
                                       get_center_group_label)
 from train_utils import *
 
+adaptive_patch = True
 use_objmask = True
 with_pc = True
 # our gripper setting, all following hyperparameters should be changed in the same time
 gripper_width = 0.10  # make -1 < log(width) < 1
 anchor_z = 20.0  # set due to data set grasp pos distribution
 alpha = 0.02  # norm grasp space center range in meter
-random_size = False
+random_size = False  # (0.5, 1.5)
 beta = 0.10  # patch size (beta / 2, beta) in meter
 # larger -> larger perceptive region, samller -> better preserver regional features
 
@@ -36,10 +37,9 @@ parser.add_argument('--scene-l', type=int, default=0)
 parser.add_argument('--scene-r', type=int, default=101)
 parser.add_argument('--grasp-count', type=int, default=5000)
 parser.add_argument('--num-workers', type=int, default=4)
-parser.add_argument(
-    '--dataset-path',
-    type=str,
-    default=f'/data/grasp_group/6dto2drefine_{camera}_0.01x30x0.01~0.15')
+parser.add_argument('--dataset-path',
+                    type=str,
+                    default=f'/data/grasp_group/6dto2drefine_{camera}_dense')
 parser.add_argument('--scene-path',
                     type=str,
                     default='/ssd1/grasp_group/graspnet')
@@ -60,7 +60,7 @@ parser.add_argument('--local-data-path',
 # 2d
 parser.add_argument('--input-h', type=int, default=360)
 parser.add_argument('--input-w', type=int, default=640)
-parser.add_argument('--sigma', type=int, default=8)
+parser.add_argument('--sigma', type=int, default=2)
 parser.add_argument('--thres', type=float, default=0.1)  # center sample thres
 parser.add_argument('--ratio', type=int, default=8)
 parser.add_argument('--anchor-k', type=int, default=6)
@@ -73,19 +73,18 @@ parser.add_argument('--min-dis', type=int,
 
 # pc
 parser.add_argument('--all-points-num', type=int, default=25600)
-parser.add_argument('--center-num', type=int, default=256)
+parser.add_argument('--center-num', type=int, default=512)
 parser.add_argument('--group-num', type=int, default=512)
 parser.add_argument('--local-grasp-num', type=int, default=1000)
 
 # patches
 parser.add_argument('--patch-size', type=int, default=64)
-parser.add_argument('--adaptive-patch',
-                    action='store_true',
-                    help='whether to use adaptive local patch grid size')
 
 # others
-size_str = f'{beta}' if random_size else f'fixed{beta}'
-dir_name = f'local_{camera}_obj_{alpha}-{size_str}_256x64'
+mask_str = 'obj' if use_objmask else 'heat'
+adapt_str = '_adapt' if adaptive_patch else ''
+size_str = f'rand{beta}' if random_size else f'{beta}'
+dir_name = f'local_{camera}{adapt_str}_{mask_str}_{alpha}-{size_str}_512x64'
 parser.add_argument('--savedir',
                     type=str,
                     default=f'/ssd2/grasp_group/{dir_name}',
@@ -180,8 +179,7 @@ def process(epoch, train_data: torch.utils.data.DataLoader, args):
                                  depths=anchor_z *
                                  (2 * np.random.rand(args.center_num) - 1))
         if random_size:
-            random_grasp_widths = beta * 2**(np.random.rand(args.center_num) -
-                                             1)
+            random_grasp_widths = beta * (np.random.rand(args.center_num) + 0.5)
         else:
             random_grasp_widths = np.full((args.center_num, ), beta)
 
@@ -242,14 +240,13 @@ def process(epoch, train_data: torch.utils.data.DataLoader, args):
         centers_t = ratio * torch.from_numpy(rect_ggs[0].centers).cuda()  # N, 2
         # calculate grid pos in original image
         grid_idxs = grid_idxs[None].expand(len(centers_t), -1, -1, -1)
-        if args.adaptive_patch:
+        if adaptive_patch:
             # adaptive radius
             intrinsics = get_camera_intrinsic()
             fx = intrinsics[0, 0]
             radius = torch.from_numpy(random_grasp_widths_mask).to(
                 dtype=torch.float32, device='cuda')
             # radius = torch.full((len(centers_t), ), 0.10, device='cuda')
-            # radius = 0.06 * torch.rand(len(centers_t), device='cuda') + 0.06
             radius *= 2 * fx / valid_local_centers[0][:, 2]  # in ori image
             grid_idxs = grid_idxs * radius[:, None, None,
                                            None]  # B, S, S, 2 * B, 1, 1, 1
