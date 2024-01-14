@@ -416,8 +416,12 @@ class PatchMultiGraspNet(nn.Module):
             patches = patches[:, index]
 
         features = self.backbone(patches)
-        # f = F.adaptive_max_pool2d(features[-1], 1)
-        f = F.adaptive_avg_pool2d(features[-1], 1)
+        if isinstance(features, list):
+            f = features[-1]
+        else:
+            f = features
+        # f = F.adaptive_max_pool2d(f, 1)
+        f = F.adaptive_avg_pool2d(f, 1)
         f = torch.flatten(f, 1)
 
         # get theta, theta_offset and width
