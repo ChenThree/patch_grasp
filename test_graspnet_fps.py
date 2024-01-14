@@ -1,19 +1,16 @@
 import argparse
-import itertools
 import os
 import random
 from time import time
 
-import cupoch
 import numpy as np
 import open3d as o3d
 import torch
-from PIL import Image
-from pytorch3d.ops import ball_query, knn_points, sample_farthest_points
-from pytorch3d.ops.utils import masked_gather
-from scipy.signal import medfilt2d
+import torch.nn.functional as F
+from pytorch3d.ops import sample_farthest_points
 from torch.utils.data import DataLoader
 from tqdm import tqdm
+from thop import clever_format, profile
 
 from customgraspnetAPI import Grasp as GraspNetGrasp
 from customgraspnetAPI import GraspGroup as GraspNetGraspGroup
@@ -24,8 +21,9 @@ from dataset.evaluation import (collision_detect, detect_6d_grasp_multi,
 from dataset.grasp import GraspGroup as OurGraspGroup
 from dataset.graspnet_dataset import GraspnetPointDataset
 from dataset.utils import square_distance
+from dataset.config import get_camera_intrinsic
 from heuristic_search import get_center_fps, get_scene_points
-from models.localgraspnet import PointMultiGraspNet
+from models.localgraspnet import PatchMultiGraspNet, PointMultiGraspNet
 from models.losses import compute_multicls_loss
 from train_utils import *
 
@@ -41,38 +39,88 @@ parser.add_argument('--grasp-count', type=int, default=5000)
 parser.add_argument('--dump-dir',
                     help='Dump dir to save outputs',
                     default='./pred/test')
-parser.add_argument('--num-workers', type=int, default=8)
-parser.add_argument('--full-pc-path',
+parser.add_argument('--num-workers', type=int, default=4)
+parser.add_argument('--fullpc-path',
                     type=str,
                     default='/data1/robotics/graspnet_fullpc/',
                     help='Path to fullpc dataset')
+parser.add_argument('--gtdepth-path',
+                    type=str,
+                    default='/data1/robotics/graspnet_fullpc/',
+                    help='Path to gtdepth dataset')
 parser.add_argument('--local-data-path',
                     type=str,
                     default='/data1/robotics/local_data',
                     help='Path to local data dataset')
 
-# 2d
-parser.add_argument('--input-h', type=int)
-parser.add_argument('--input-w', type=int)
+# 2d dataset
+parser.add_argument('--input-h', type=int, default=360)
+parser.add_argument('--input-w', type=int, default=640)
 parser.add_argument('--sigma', type=int, default=10)
-parser.add_argument('--dropout-prob', type=float, default=0.2)
 parser.add_argument('--ratio', type=int, default=8)
 parser.add_argument('--anchor-k', type=int, default=6)
-parser.add_argument('--anchor-w', type=float, default=80.0)
-parser.add_argument('--anchor-w-hggd', type=float, default=50.0)
+parser.add_argument('--anchor-w-hggd', type=float, default=75.0)
 parser.add_argument('--anchor-z', type=float, default=20.0)
-parser.add_argument('--min-dis', type=int, default=8)
-parser.add_argument('--grid-size', type=int, default=8)
+parser.add_argument('--min-dis', type=int, default=12)
+parser.add_argument('--grid-size', type=int, default=12)
+parser.add_argument('--loc-a', type=float, default=1)
+parser.add_argument('--reg-b', type=float, default=5)
+parser.add_argument('--cls-c', type=float, default=1)
+
+# net
+parser.add_argument('--mode',
+                    type=str,
+                    default='resnet',
+                    help='Network backbone mode')
+parser.add_argument('--model-type',
+                    type=str,
+                    default='small',
+                    help='Network backbone size')
+parser.add_argument('--xyz-mode',
+                    type=str,
+                    default=None,
+                    help='Network xyz infomation conat mode')
+parser.add_argument('--embed-dim', type=int)
+parser.add_argument('--use-fullpc', action='store_true')
+parser.add_argument('--use-patchpc', action='store_true')
+parser.add_argument('--use-info',
+                    action='store_true',
+                    help='wheter use patch-pc to train')
+parser.add_argument('--anchor-w', type=float, default=100.0)
+parser.add_argument('--anchor-num', type=int)
+
+# patch
+parser.add_argument('--patch-only',
+                    action='store_true',
+                    help='wheter use only local patches to train')
+parser.add_argument('--patch-fusion',
+                    action='store_true',
+                    help='wheter use local patches fusion to train')
+parser.add_argument('--patch-size',
+                    type=int,
+                    default=64,
+                    help='local patch grid size')
+parser.add_argument('--adaptive-patch',
+                    action='store_true',
+                    help='whether to use adaptive local patch grid size')
+parser.add_argument('--norm-space',
+                    action='store_true',
+                    help='whether to use normalized space to get grasp width')
+parser.add_argument('--alpha',
+                    type=float,
+                    default=0.02,
+                    help='grasp center crop range')
 
 # pc
-parser.add_argument('--use-fullpc', action='store_true')
-parser.add_argument('--anchor-num', type=int)
-parser.add_argument('--all-points-num', type=int)
+parser.add_argument('--all-points-num', type=int, default=25600)
 parser.add_argument('--center-num', type=int)
-parser.add_argument('--group-num', type=int)
+parser.add_argument('--group-num', type=int, default=512)
 parser.add_argument('--local-grasp-num', type=int, default=1000)
 
 # grasp detection
+parser.add_argument('--collision-detect',
+                    action='store_true',
+                    help='wheter use collision detection')
 parser.add_argument('--heatmap-thres', type=float, default=0.01)
 parser.add_argument('--local-k', type=int, default=10)
 parser.add_argument('--local-thres', type=float, default=0.01)
@@ -89,37 +137,16 @@ parser.add_argument('--description',
                     default='',
                     help='Logging description')
 
+# evaluate
+parser.add_argument(
+    '--multi-scale',
+    action='store_true',
+    help=
+    'whether to conduct evaluation on different sizes as scaled-balanced grasp')
+
 args = parser.parse_args()
 
 eps = 1e-6
-
-
-def grasp_filter(camera_pose, gg):
-    rotations = gg.rotations.copy()
-    translations = gg.translations.copy()
-    # transform to matrix
-    T_grasp_in_camera = np.zeros((len(translations), 4, 4))
-    T_grasp_in_camera[:, :3, :3] = rotations
-    T_grasp_in_camera[:, :3, 3] = translations
-    T_grasp_in_camera[:, 3, 3] = 1
-    # get camera pose
-    T_camera_in_base = camera_pose
-    T_grasp_in_base = np.einsum('ij,njk->nik', T_camera_in_base,
-                                T_grasp_in_camera)
-    # filter
-    translations_base = T_grasp_in_base[:, :3, 3]
-    print(translations_base.max(0), translations_base.min(0))
-    rotations_base = T_grasp_in_base[:, :3, :3]
-    mask = np.logical_and(translations_base[:, 2] > 0.01,
-                          translations_base[:, 2] < 1)
-    # make grasp is along to camera orientation and not that parallel to desk
-    mask_parallel = np.logical_and(rotations_base[:, 2, 0] < 0,
-                                   rotations[:, 2, 0] > 0)
-    mask = np.logical_and(mask, mask_parallel)
-    print('grasp before filter ==', len(mask))
-    print('grasp after filter ==', mask.sum())
-    gg = gg[mask]
-    return gg
 
 
 def get_group_pc(pc: torch.Tensor,
@@ -231,7 +258,8 @@ def inference():
     test_dataset = GraspnetPointDataset(args.all_points_num,
                                         args.dataset_path,
                                         args.scene_path,
-                                        args.full_pc_path,
+                                        args.fullpc_path,
+                                        args.gtdepth_path,
                                         args.local_data_path,
                                         sceneIds,
                                         sigma=args.sigma,
@@ -249,17 +277,41 @@ def inference():
     test_data = DataLoader(test_dataset,
                            batch_size=1,
                            pin_memory=True,
-                           num_workers=0)
+                           num_workers=4)
 
     # stop rot and zoom for validation
     test_data.dataset.unaug()
     test_data.dataset.eval()
 
     # Init the model
-    localnet = PointMultiGraspNet(theta_k_cls=6,
-                                  embed_dim=16,
-                                  k_cls=args.anchor_num**2,
-                                  anchor_w=args.anchor_w)
+    if args.patch_only:
+        localnet = PatchMultiGraspNet(args.anchor_num**2,
+                                      theta_k_cls=6,
+                                      feat_dim=args.embed_dim,
+                                      anchor_w=args.anchor_w,
+                                      mode=args.mode,
+                                      model_type=args.model_type,
+                                      xyz_mode=args.xyz_mode,
+                                      use_info=args.use_info)
+        x = torch.randn((48, 64, 64, 6), device='cuda')
+        macs, params = clever_format(profile(localnet.cuda(), inputs=(x, )),
+                                     '%.3f')
+        logging.info(f'macs == {macs}  params == {params}')
+    else:
+        localnet = PointMultiGraspNet(args.anchor_num**2,
+                                      theta_k_cls=6,
+                                      embed_dim=args.embed_dim,
+                                      dim_expansion=[4, 4],
+                                      pre_blocks=[1, 1],
+                                      pos_blocks=[1, 1],
+                                      k_neighbors=[16, 16],
+                                      reducers=[4, 4],
+                                      anchor_w=args.anchor_w,
+                                      mode=args.mode,
+                                      patch_fusion=args.patch_fusion)
+
+    localnet_params = sum(p.numel() for p in localnet.parameters())
+    logging.info(f'localnet paras == {localnet_params}')
 
     # cuda
     localnet = localnet.cuda()
@@ -292,33 +344,35 @@ def inference():
     sum_grasp_num = 0
     sum_grasp_width = 0
     with torch.no_grad():
-        for anchor_data, rgb, ori_depth, grasppaths, full_pcs in tqdm(
+        for anchor_data, rgb, depth, grasppaths, gtdepth, fullpcs in tqdm(
                 test_data, desc='test', ncols=80):
             batch_idx += 1
 
-            # medfilt first
-            depth = ori_depth.numpy().squeeze()
-            # depth = medfilt2d(depth, kernel_size=5)
-            depth = torch.from_numpy(depth).float()[None]
-
+            rgb, depth, gtdepth = rgb.cuda(), depth.cuda(), gtdepth.cuda()
             # get scene points
             view_points, masks, idxs = test_data.dataset.helper.to_scene_points(
-                rgb.cuda(), depth.cuda(), include_rgb=True)
+                rgb, depth, include_rgb=True)
             points = view_points[..., :3]
             view_points = view_points.squeeze()
+            gtpcs, masks, idxs = test_data.dataset.helper.to_scene_points(
+                rgb, gtdepth, include_rgb=False)
+            # get xyz maps
+            xyzs = test_data.dataset.helper.to_xyz_maps(depth)
+            gtxyzs = test_data.dataset.helper.to_xyz_maps(gtdepth)
+            if args.use_fullpc:
+                rgbd = torch.cat([rgb.squeeze(), gtxyzs.squeeze()], 0)
+            else:
+                rgbd = torch.cat([rgb.squeeze(), xyzs.squeeze()], 0)
 
-            points_all = points
-
+            # load workspace
             scene_id = grasppaths[0].split('/')[-3].split('_')[-1]
             ann_id = grasppaths[0].split('/')[-1].split('_')[0]
-
             rgb = graspnet.loadRGB(int(scene_id), camera, int(ann_id))
             depth = graspnet.loadDepth(int(scene_id), camera,
                                        int(ann_id)).astype(np.float32)
             scene_points = get_scene_points(depth)
             workspace_coord = graspnet.loadWorkSpace(int(scene_id), camera,
                                                      int(ann_id))
-
             workspace_mask = np.zeros((720, 1280))
             workspace_mask[workspace_coord[1]:workspace_coord[3],
                            workspace_coord[0]:workspace_coord[2]] = 1
@@ -344,31 +398,107 @@ def inference():
                     args.center_num
                 )  # choose rect_gg width from {0.08, 0.10, 0.12}
 
+                # get time
                 torch.cuda.synchronize()
                 start = time()
 
-                local_center = get_center_fps(args,
-                                              scene_points,
-                                              depth,
-                                              random_grasp_depths,
-                                              camera_pose,
-                                              workspace_mask,
-                                              remove_table_pc=True)
-                local_center = [torch.from_numpy(local_center).cuda()]
+                # foreground sampling
+                local_centers = get_center_fps(args,
+                                               scene_points,
+                                               depth,
+                                               random_grasp_depths,
+                                               camera_pose,
+                                               workspace_mask,
+                                               remove_table_pc=True)
+                local_centers = torch.from_numpy(local_centers).to(
+                    device='cuda', dtype=torch.float32)
 
                 # get guidance time
                 if batch_idx > 0:
                     time_guidance += time() - start
                     start = time()
 
-                # seg point cloud
-                pc_group, valid_local_centers, _, _, _ = get_group_pc(
-                    points,
-                    local_center,
-                    args.group_num,
-                    random_grasp_widths,
-                    min_points=32,
-                    is_training=False)
+                # get patch
+                if args.patch_only or args.patch_fusion or args.use_patchpc:
+                    # seg local patches
+                    # using grid sample to downsample and get patches
+                    _, w, h = rgbd.shape
+                    # construct standard grid
+                    x = torch.linspace(0,
+                                       1,
+                                       args.patch_size,
+                                       device='cuda',
+                                       dtype=torch.float32)
+                    grid_x, grid_y = torch.meshgrid(x, x)
+                    grid_idxs = torch.stack([grid_x, grid_y],
+                                            -1) - 0.5  # centering
+                    # move to corresponding centers
+                    ratio = w / args.input_w
+                    # only need to convert to 2d centers
+                    intrinsics = get_camera_intrinsic()
+                    fx, fy = intrinsics[0, 0], intrinsics[1, 1]
+                    cx, cy = intrinsics[0, 2], intrinsics[1, 2]
+                    centers_t = torch.zeros_like(local_centers[:, :2],
+                                                 device='cuda')
+                    centers_t[:,
+                              0] = local_centers[:,
+                                                 0] / local_centers[:,
+                                                                    2] * fx + cx
+                    centers_t[:,
+                              1] = local_centers[:,
+                                                 0] / local_centers[:,
+                                                                    2] * fy + cy
+                    centers_t = ratio * local_centers[:, :2]  # N, 2
+                    # calculate grid pos in original image
+                    grid_idxs = grid_idxs[None].expand(len(centers_t), -1, -1,
+                                                       -1)
+                    if args.adaptive_patch:
+                        # adaptive radius
+                        radius = torch.full((len(centers_t), ),
+                                            0.10,
+                                            device='cuda')
+                        # radius = 0.06 * torch.rand(len(centers_t), device='cuda') + 0.06
+                        radius *= 2 * fx / local_centers[:, 2]  # in ori image
+                        grid_idxs = grid_idxs * radius[:, None, None,
+                                                       None]  # B, S, S, 2 * B, 1, 1, 1
+                    else:
+                        grid_idxs = grid_idxs * args.patch_size * ratio
+                    # move to coresponding centers
+                    grid_idxs = grid_idxs + torch.flip(
+                        centers_t[:, None,
+                                  None], [-1])  # B, S, S, 2 + B, 1, 1, 2
+                    # normalize to [-1, 1]
+                    grid_idxs = grid_idxs / torch.FloatTensor([(h - 1), (w - 1)
+                                                               ]).cuda() * 2 - 1
+                    local_patches = F.grid_sample(rgbd[None].expand(
+                        len(centers_t), -1, -1, -1),
+                                                  grid_idxs,
+                                                  mode='nearest',
+                                                  align_corners=False)
+                    # move to (0, 0, 0)
+                    local_patches = local_patches.permute(0, 3, 2,
+                                                          1).contiguous()
+                    mask = (local_patches[..., -1:] > 0)
+                    patch_centers = local_centers[:, None, None]
+                    patch_centers = patch_centers.expand(
+                        -1, args.patch_size, args.patch_size, -1)
+                    local_patches[..., 3:] -= mask * patch_centers
+                else:
+                    local_patches = None
+                    # seg point cloud
+                    pc_group, valid_local_centers, _, _, _ = get_group_pc(
+                        points, [local_centers],
+                        args.group_num,
+                        random_grasp_widths,
+                        min_points=32,
+                        is_training=False)
+                    local_centers = valid_local_centers[0]
+
+                # norm space
+                if args.norm_space and local_patches is not None:
+                    # grid size in real = 2 * augmented_width
+                    # grid size in pixel = 2 * fx * augmented_width / center_depth
+                    local_patches[..., 3:] /= args.anchor_w / 1e3
 
                 # get data time
                 if batch_idx > 0:
@@ -376,49 +506,57 @@ def inference():
                     start = time()
 
                 # get gamma and beta classification result
-                _, pred_view, offset, theta_cls, theta_offset, widths_reg = localnet(
-                    pc_group)
+                if args.patch_only:
+                    _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
+                        local_patches)
+                else:
+                    if args.use_patchpc:
+                        input_pcs = local_patches[..., 3:].view(
+                            len(local_patches), -1, 3).contiguous()
+                    else:
+                        input_pcs = pc_group
+                    _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
+                        input_pcs, local_patches)
 
-                # using sigmoid to norm class map
-                theta_cls = torch.clamp(torch.sigmoid(theta_cls),
-                                        min=eps,
-                                        max=1 - eps)
-                theta_cls = theta_cls.detach().cpu().numpy().squeeze()
-                # clamp regress offset
-                theta_offset = torch.clamp(theta_offset.detach(), -0.5,
-                                           0.5).cpu().numpy().squeeze()
-                widths_reg = torch.clamp(widths_reg.detach(), -0.5,
-                                         0.5).cpu().numpy().squeeze()
+                theta_cls = theta_cls.sigmoid().clip(
+                    eps, 1 - eps).detach().cpu().numpy().squeeze()
+                theta_offset = theta_offset.clip(
+                    -0.5, 0.5).detach().cpu().numpy().squeeze()
+                width_reg = width_reg.detach().cpu().numpy().squeeze()
 
                 # get theta
                 thetas, widths_6d = get_thetas_widths(theta_cls,
                                                       theta_offset,
-                                                      widths_reg,
+                                                      width_reg,
                                                       anchor_w=args.anchor_w,
                                                       rotation_num=1)
 
                 # detect 6d grasp from 2d output and 6d output
-                pred_grasp, pred_6d_gg = detect_6d_grasp_multi(
-                    thetas,
-                    widths_6d,
-                    pred_view,
-                    offset,
-                    valid_local_centers, (args.input_w, args.input_h),
-                    anchors,
-                    k=args.local_k)
+                pred_grasp, pred_6d_gg = detect_6d_grasp_multi(thetas,
+                                                               widths_6d,
+                                                               pred,
+                                                               offset,
+                                                               [local_centers],
+                                                               anchors,
+                                                               alpha=args.alpha,
+                                                               k=args.local_k)
 
                 # pred_grasp = torch.from_numpy(pred_grasp).cuda()
                 # get 6d time
                 if batch_idx > 0:
+                    # torch.cuda.synchronize()
                     time_6d += time() - start
                     start = time()
 
                 # collision detect
-                pred_gg, valid_mask = collision_detect(
-                    points_all.squeeze(),  # batch_size == 1 when valid
-                    pred_6d_gg,
-                    mode='graspnet')
-                pred_grasp = pred_grasp[valid_mask]
+                if args.collision_detect:
+                    pred_gg, valid_mask = collision_detect(
+                        points.squeeze(),  # batch_size == 1 when valid
+                        pred_6d_gg,
+                        mode='graspnet')
+                    pred_grasp = pred_grasp[valid_mask]
+                else:
+                    pred_gg = pred_6d_gg
 
                 # filter grasp
                 # camera_pose = test_data.dataset.get_camera_pose(batch_idx - 1)
@@ -445,42 +583,18 @@ def inference():
                 torch.cuda.synchronize()
                 time_nms += time() - start
 
-            pred_gg = OurGraspGroup(translations=gg.translations,
-                                    rotations=gg.rotation_matrices,
-                                    heights=gg.heights,
-                                    widths=gg.widths,
-                                    depths=gg.depths,
-                                    scores=gg.scores,
-                                    object_ids=gg.object_ids)
-
-            if batch_idx in vis_id:
-                print('pred gg ==', len(pred_gg))
-                grasp_geo = pred_gg.to_open3d_geometry_list()
-                cloud = view_points[:, :3].cpu().numpy()
-
-                # cloud[:, 0] += 0.8
-                rgb = view_points[:, 3:6].cpu().numpy()
-                vispc = o3d.geometry.PointCloud()
-                vispc.points = o3d.utility.Vector3dVector(cloud)
-                vispc.colors = o3d.utility.Vector3dVector(rgb)
-
-                # vispc = vispc.voxel_down_sample(voxel_size=0.025)
-
-                visfullpc = o3d.geometry.PointCloud()
-                cloud = full_pcs[0, :, :3].cpu().numpy()
-                visfullpc.points = o3d.utility.Vector3dVector(cloud)
-                o3d.visualization.draw_geometries([vispc] + grasp_geo)
-
-            log_str = f'{batch_idx // 256}:{batch_idx % 256}  pred 2d num: {args.center_num}'
-            log_str += f'\npred 6d num: {len(pred_6d_gg)}  no-colli: {valid_mask.sum()}  nms: {len(gg)}'
+            log_str = f'{batch_idx // 256}:{batch_idx % 256}'
+            log_str += f'\npred 6d num: {len(pred_6d_gg)}  nms: {len(gg)}'
             # print(log_str)
             sum_grasp_num += len(gg)
             sum_grasp_width += gg.widths.sum()
-            if (batch_idx % 256 == 0
-                    and batch_idx > 0) or batch_idx == len(test_data) - 1:
+            if batch_idx % 256 == 255:
                 sum_grasp_width /= sum_grasp_num
                 sum_grasp_num /= 256
-                logging.info(f'Scene: {batch_idx // 256 + args.scene_l - 1}:')
+                if batch_idx == len(test_data) - 1:
+                    logging.info(f'Scene: {args.scene_r - 1}:')
+                else:
+                    logging.info(f'Scene: {batch_idx // 256 + args.scene_l}:')
                 logging.info(f'avg grasp num: {sum_grasp_num:.3f}')
                 logging.info(f'avg grasp width: {sum_grasp_width:.3f}')
                 sum_grasp_num = 0
@@ -513,23 +627,56 @@ def inference():
     )
 
 
-def evaluate(save_folder):
+def evaluate(save_folder, multi_scale=False):
     # res = np.load('temp_result.npy')
     ge = GraspNetEval(root=args.scene_path,
                       camera=camera,
                       split=(args.scene_l, args.scene_r))
-    res, ap, colli = ge.eval_scene_lr(args.dump_dir,
-                                      args.scene_l,
-                                      args.scene_r,
-                                      proc=args.num_workers)
-    np.save(os.path.join(save_folder, 'temp_result.npy'), res)
-    # get ap 0.8 and ap 0.4
-    aps = res.mean(0).mean(0).mean(0)
-    logging.info(f'Scene: {args.scene_l} ~ {args.scene_r}')
-    logging.info(f'colli == {colli}')
-    logging.info(f'ap == {ap}')
-    logging.info(f'ap0.8 == {aps[3]}')
-    logging.info(f'ap0.4 == {aps[1]}')
+    if multi_scale:
+        # eval different scales
+        for scale in ['small', 'medium', 'large']:
+            logging.info(f'Current evaluating scale: {scale}')
+            res, ap, colli = ge.eval_scene_lr(args.dump_dir,
+                                              args.scene_l,
+                                              args.scene_r,
+                                              scale=scale,
+                                              proc=args.num_workers)
+            np.save(os.path.join(save_folder, f'temp_result_{scale}.npy'), res)
+            # get ap 0.8 and ap 0.4
+            aps = res.mean(0).mean(0).mean(0)
+            logging.info(f'colli == {colli}')
+            logging.info(f'ap == {ap}  ap0.8 == {aps[3]}  ap0.4 == {aps[1]}')
+        # eval all scale
+        res, ap, colli = ge.eval_scene_lr(args.dump_dir,
+                                          args.scene_l,
+                                          args.scene_r,
+                                          scale=scale,
+                                          proc=args.num_workers)
+        np.save(os.path.join(save_folder, f'temp_result.npy'), res)
+        # get ap 0.8 and ap 0.4
+        aps = res.mean(0).mean(0).mean(0)
+        logging.info(f'Scene: {args.scene_l} ~ {args.scene_r}')
+        logging.info(f'colli == {colli}')
+        logging.info(f'ap == {ap}  ap0.8 == {aps[3]}  ap0.4 == {aps[1]}')
+    else:
+        res, ap, colli = ge.eval_scene_lr(args.dump_dir,
+                                          args.scene_l,
+                                          args.scene_r,
+                                          proc=args.num_workers)
+        np.save(os.path.join(save_folder, 'temp_result.npy'), res)
+        # get ap 0.8 and ap 0.4
+        aps = res.mean(0).mean(0).mean(0)
+        logging.info(f'Scene: {args.scene_l} ~ {args.scene_r}')
+        logging.info(f'colli == {colli}')
+        logging.info(f'ap == {ap}')
+        logging.info(f'ap0.8 == {aps[3]}')
+        logging.info(f'ap0.4 == {aps[1]}')
+        # log results for each part
+        if args.scene_l == 100 and args.scene_r == 190:
+            scene_aps = res.mean(-1).mean(-1).mean(-1)
+            logging.info(f'seen == {scene_aps[:30].mean()}')
+            logging.info(f'similar == {scene_aps[30:60].mean()}')
+            logging.info(f'novel == {scene_aps[60:].mean()}')
 
 
 if __name__ == '__main__':
@@ -582,4 +729,4 @@ if __name__ == '__main__':
     logging.getLogger('').addHandler(console)
 
     inference()
-    # evaluate(save_folder)
+    evaluate(save_folder, multi_scale=args.multi_scale)

@@ -1,28 +1,34 @@
 CUDA_VISIBLE_DEVICES=0 python test_graspnet_fps.py \
---center-num 384 \
---anchor-num 7 \
---anchor-w 80 \
---anchor-w-hggd 50.0 \
+--center-num 48 \
+--anchor-w 70 \
+--adaptive-patch \
+--patch-only \
+--scene-l 130 \
+--scene-r 131 \
+--embed-dim 256 \
+--mode resnet \
+--model-type small \
+--use-info \
+--anchor-k 6  \
 --anchor-z 20 \
---min-dis 8 \
---grid-size 8 \
---scene-l 100 \
---scene-r 101 \
+--anchor-num 7 \
 --all-points-num 25600 \
 --group-num 512 \
 --local-k 10 \
---rotation-num 1 \
+--min-dis 12 \
+--grid-size 12 \
 --input-h 360 \
 --input-w 640 \
 --local-grasp-num 500 \
 --grasp-count 5000 \
 --local-thres 0.01 \
 --heatmap-thres 0.01 \
---num-workers 6 \
---dataset-path '/data/6dto2drefine_realsense' \
---scene-path '/ssd/graspnet' \
---full-pc-path '/data/graspnet_fullpc' \
---local-data-path '/ssd/local_data_randomwd_gth_realsense' \
---checkpoint-path 'logs/230913_152306_graspnet_randomwd_gth_realsense/epoch_11_acc_0.911_cover_0.752' \
---dump-dir 'pred/test' \
---description 'fps_realsense_test'
+--num-workers 12 \
+--dataset-path '/data/grasp_group/6dto2drefine_realsense' \
+--scene-path '/ssd1/grasp_group/graspnet' \
+--fullpc-path '/data/grasp_group/graspnet_fullpc' \
+--gtdepth-path '/data/grasp_group/graspnet_fullpc_singleview_realsense' \
+--local-data-path '/ssd1/grasp_group/local_data_randomwd_gth_realsense' \
+--checkpoint-path 'logs/240114_195426_graspnet_adapt_resnet_logw_nomask_randsize_realsense/epoch_3_acc_0.943_cover_0.808' \
+--dump-dir 'pred/test_patch' \
+--description 'adapt_resnet_logw_nomask_randsize_fs_realsense_similar'
