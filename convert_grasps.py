@@ -17,13 +17,13 @@ from util import (batch_center_depth, batch_framexy_depth_2_xyz,
                   to_grasp_group, to_open3d_geometry_list, to_opencv_image,
                   to_rect_grasp_group)
 
-graspnet_root = '/data/graspnet'  # ROOT PATH FOR GRASPNET
-output_path = '/data/6dto2drefine_realsense_dense_w6d'
-camera = 'realsense'
+graspnet_root = '/ssd/grasp_group/graspnet'  # ROOT PATH FOR GRASPNET
+output_path = '/data/grasp_group/6dto2drefine_kinect_0.01x30x0.01~0.15'
+camera = 'kinect'
 dataset = GraspNet(graspnet_root, camera=camera, split='train')
 # dataset.showSceneGrasp(sceneId=124, annId=3, camera='kinect', numGrasp=100, coef_fric_thresh=1.0)
 
-num_cpu = 8
+num_cpu = 4
 skip = True
 data_preload = False
 vis_time = False
@@ -218,45 +218,48 @@ def run(sceneIds):
 
             gg_mask, _ = mask_grasp_group(gg, threshold=threshold)
 
+            if vis_time:
+                print('load and mask time ==', (time.time() - start))
+                start = time.time()
+                
             # free memory
             del gg
 
             # speed up
-            gg_mask = gg_mask.nms(translation_thresh=0.01,
+            # dense -> 0.01 30deg
+            gg_mask_nms = gg_mask.nms(translation_thresh=0.01,
                                   rotation_thresh=30 * np.pi / 180)
-            gg_mask.grasp_group_array = np.copy(gg_mask.grasp_group_array)
-            gg_mask.grasp_group_array.flags.writeable = True
+            gg_mask_nms.grasp_group_array = np.copy(gg_mask_nms.grasp_group_array)
+            gg_mask_nms.grasp_group_array.flags.writeable = True
             # sample to speed up and save memory usage
-            mask_num = len(gg_mask)
-            # print(mask_num)
-            if len(gg_mask) > 5000:
-                idxs = random.sample(range(mask_num), 5000)
-                gg_mask = gg_mask[idxs]
+            if len(gg_mask_nms) > 5000:
+               idxs = random.sample(range(len(gg_mask_nms)), 5000)
+               gg_mask_nms = gg_mask_nms[idxs]
 
             if vis_time:
-                print('load and mask time ==', (time.time() - start))
+                print('nms time ==', (time.time() - start))
                 start = time.time()
 
             ## refine grasp width and grasp center using contact points
             # transform scenePOINTS to local grasp coodinates
             global_to_local = np.eye(4)[np.newaxis,
-                                        ...].repeat(len(gg_mask),
+                                        ...].repeat(len(gg_mask_nms),
                                                     0)  # (grasp_num, 4, 4)
             global_to_local[:, 0:3,
-                            0:3] = gg_mask.rotation_matrices.transpose(0, 2, 1)
+                            0:3] = gg_mask_nms.rotation_matrices.transpose(0, 2, 1)
             global_to_local[:, 0:3, 3:4] = -np.matmul(
-                gg_mask.rotation_matrices.transpose(0, 2, 1),
-                np.expand_dims(gg_mask.translations, axis=2))
+                gg_mask_nms.rotation_matrices.transpose(0, 2, 1),
+                np.expand_dims(gg_mask_nms.translations, axis=2))
             local_clouds = np.einsum('ijk,kn->ijn', global_to_local,
                                      scenePOINTS_homo.transpose(1, 0))
             local_clouds = local_clouds.transpose(
                 0, 2, 1)[..., :3]  # (grasp_num, 40000, 4)
 
             # crop points in grasp areas mask
-            heights = gg_mask.heights[:, None]
-            depths = gg_mask.depths[:, None]
+            heights = gg_mask_nms.heights[:, None]
+            depths = gg_mask_nms.depths[:, None]
             finger_length = 0.04
-            widths = gg_mask.widths[:, None]
+            widths = gg_mask_nms.widths[:, None]
             # height mask
             mask1 = ((local_clouds[..., 2] > -heights / 2) &
                      (local_clouds[..., 2] < heights / 2))
@@ -280,52 +283,33 @@ def run(sceneIds):
                 (local_clouds.shape[0], 4))  # (grasp_num, 4)
             local_center[:, 3] += 1
             local_center[:, 1] = (local_areas_min + local_areas_max) / 2
-            # print(local_center[:, 1])
-            mask_refine = abs(local_areas_min +
+            mask_refine = np.abs(local_areas_min +
                               local_areas_max) >= 0.0  # (grasp_num,)
-            # print(mask_refine)
             local_center[:, :3] = local_center[:, :3] * mask_refine[..., None]
-            # print(local_center[:, 1])
 
-            # print(gg_mask_nms.widths[4]/2, local_center[4, 1])
             width_refine = np.minimum(
-                gg_mask.widths / 2 - local_center[:, 1],
-                gg_mask.widths / 2 + local_center[:, 1]) * 2
+                gg_mask_nms.widths / 2 - local_center[:, 1],
+                gg_mask_nms.widths / 2 + local_center[:, 1]) * 2
             center_refine = np.einsum('ijk,ki->ij',
                                       np.linalg.inv(global_to_local),
                                       local_center.transpose(1, 0))
 
-            gg_mask.translations = center_refine[..., :3]
+            gg_mask_nms.translations = center_refine[..., :3]
             # not refine width
-            # gg_mask.widths = width_refine
+            # gg_mask_nms.widths = width_refine
 
             # change all depth to 0.02 (move center)
-            # delta_depth = np.zeros((len(gg_mask), 3))
-            # delta_depth[:, 0] = gg_mask.depths - 0.02
-            # delta_depth = np.einsum('Bij,Bj->Bi', gg_mask.rotation_matrices,
+            # delta_depth = np.zeros((len(gg_mask_nms), 3))
+            # delta_depth[:, 0] = gg_mask_nms.depths - 0.02
+            # delta_depth = np.einsum('Bij,Bj->Bi', gg_mask_nms.rotation_matrices,
             #                         delta_depth)
-            # gg_mask.translations += delta_depth
+            # gg_mask_nms.translations += delta_depth
 
-            # ori_gg_mask = copy.deepcopy(gg_mask)
-            # gg_mask.depths = np.full(gg_mask.depths.shape, 0.02)
+            # ori_gg_mask_nms = copy.deepcopy(gg_mask_nms)
+            # gg_mask_nms.depths = np.full(gg_mask_nms.depths.shape, 0.02)
 
             if vis_time:
                 print('refine time ==', (time.time() - start))
-                start = time.time()
-
-            gg_mask_nms = gg_mask
-            # grasp nms
-            # gg_mask_nms = gg_mask.nms(translation_thresh=0.01,
-            #                           rotation_thresh=45 * np.pi / 180)
-            # free memory
-            # del gg_mask
-            # fix read-only array fault caused by grasp nms
-            # gg_mask_nms.grasp_group_array = np.copy(
-            #     gg_mask_nms.grasp_group_array)
-            # gg_mask_nms.grasp_group_array.flags.writeable = True
-
-            if vis_time:
-                print('nms time ==', time.time() - start)
                 start = time.time()
 
             # local_cloud_ = o3d.geometry.PointCloud()
@@ -418,6 +402,7 @@ def run(sceneIds):
                 annFile = os.path.join(scenePath, 'grasp_labels',
                                        f'{ann}_view.npz')
                 final_mask = np.logical_and(valid_mask, visible_mask)
+                print(valid_mask.sum(), final_mask.sum())
                 np.savez(annFile,
                          centers_2d=centers_2d[final_mask],
                          opens_2d=opens_2d[final_mask],
@@ -497,7 +482,7 @@ def run(sceneIds):
                 start = time.time()
 
             output_str = f'({scene}, {ann}) finished:\n'
-            output_str += f'gg: {total_grasp_cnt}  gg_mask: {mask_num}  gg_mask_nms: {len(gg_mask_nms)}\n'
+            output_str += f'gg: {total_grasp_cnt}  gg_mask: {len(gg_mask)}  gg_mask_nms: {len(gg_mask_nms)}\n'
             output_str += 'pos dis: {:.6e} rot dis: {:.6e}'.format(
                 translation_d, rotation_d)
             output_str += f' width dis: {width_d:.6e}'
