@@ -64,9 +64,7 @@ class EquiResBlock(nn.Module):
                 enn.InnerBatchNorm(self.feat_type_hid))
 
     def forward(self, x):
-        res = self.residual_function(x)
-        out = self.shortcut(x)
-        return self.relu(res + out)
+        return self.relu(self.residual_function(x) + self.shortcut(x))
 
 
 class BasicBlock(nn.Module):
