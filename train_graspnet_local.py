@@ -623,19 +623,19 @@ def run():
         anchors['beta'] = ckpt['beta']
         shift_epoch = 0
         logging.info('Using saved anchors')
-        # localnet.load_state_dict(ckpt['local'], strict=False)
-        # logging.info('Loaded 6d checkpoint!')
+        localnet.load_state_dict(ckpt['local'])
+        logging.info('Loaded 6d checkpoint!')
     # load hggd checkpoint
     if args.hggd_checkpoint is not None:
         ckpt = torch.load(args.hggd_checkpoint)
-        logging.info('Loading 2d checkpoint!')
+        logging.info('Loaded 2d checkpoint!')
         anchornet.load_state_dict(ckpt['anchor'])
     else:
         raise RuntimeError('HGGD checkpoint cannot be None')
 
     # set optimizer
     optimizer = get_optimizer(args, localnet.parameters())
-    scheduler = optim.lr_scheduler.StepLR(optimizer, 5, 0.1)
+    scheduler = optim.lr_scheduler.StepLR(optimizer, 2, 0.1)
     # scheduler = optim.lr_scheduler.CosineAnnealingLR(
     #     optimizer, args.epochs, eta_min=args.lr / 100, last_epoch=-1)
     # scheduler = optim.lr_scheduler.MultiStepLR(optimizer, [2, 8], 0.1)
