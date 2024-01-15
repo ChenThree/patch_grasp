@@ -611,6 +611,8 @@ def run():
                                       anchor_w=args.anchor_w,
                                       mode=args.mode)
 
+    localnet_params = sum(p.numel() for p in localnet.backbone.parameters())
+    logging.info(f'localnet paras == {localnet_params}')
     # load checkpoint and anchors
     shift_epoch = 5
     basic_ranges = torch.linspace(-1, 1, args.anchor_num + 1).cuda()
@@ -623,8 +625,8 @@ def run():
         anchors['beta'] = ckpt['beta']
         shift_epoch = 0
         logging.info('Using saved anchors')
-        localnet.load_state_dict(ckpt['local'])
-        logging.info('Loaded 6d checkpoint!')
+        # localnet.load_state_dict(ckpt['local'])
+        # logging.info('Loaded 6d checkpoint!')
     # load hggd checkpoint
     if args.hggd_checkpoint is not None:
         ckpt = torch.load(args.hggd_checkpoint)
@@ -635,7 +637,7 @@ def run():
 
     # set optimizer
     optimizer = get_optimizer(args, localnet.parameters())
-    scheduler = optim.lr_scheduler.StepLR(optimizer, 2, 0.1)
+    scheduler = optim.lr_scheduler.StepLR(optimizer, 5, 0.1)
     # scheduler = optim.lr_scheduler.CosineAnnealingLR(
     #     optimizer, args.epochs, eta_min=args.lr / 100, last_epoch=-1)
     # scheduler = optim.lr_scheduler.MultiStepLR(optimizer, [2, 8], 0.1)
