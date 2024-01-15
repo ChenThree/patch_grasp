@@ -24,6 +24,7 @@ from .repsurf import RepSurf
 from .resnet import BasicBlock, BottleNeck, HGGDResNet, RepSurfResNet, ResNet, CoordResNet
 from .e2cnn_resnet import EquiResNet, EquiResBlock
 from .TVconv import MobileNetV2
+from .gradient_reversal import GradientReversal
 
 eps = 1e-6
 
@@ -216,7 +217,8 @@ class PatchMultiGraspNet(nn.Module):
                  mode='mobilenet',
                  model_type='small',
                  xyz_mode=None,
-                 use_info=False):
+                 use_info=False,
+                 use_grl=True):
         super().__init__()
         self.anchor_w = anchor_w
         self.theta_k_cls = theta_k_cls
@@ -225,6 +227,7 @@ class PatchMultiGraspNet(nn.Module):
         self.mode = mode
         self.xyz_mode = mode
         self.use_info = use_info
+        self.use_grl = use_grl
         logging.info(f'Localnet use_info is set to {use_info}')
         if xyz_mode == 'pos_encode':
             self.embed_dim = 72
@@ -364,6 +367,14 @@ class PatchMultiGraspNet(nn.Module):
             raise NotImplementedError
 
         info_dim, neck_dim = 2, 256
+
+        # gradient reveral layer
+        if use_grl:
+            self.domain_cls = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
+                                            nn.Dropout(dropout_p),
+                                            nn.Linear(neck_dim, 100))
+
+        # heads
         self.width_reg = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
                                        nn.Dropout(dropout_p),
                                        nn.Linear(neck_dim, theta_k_cls))
@@ -424,6 +435,10 @@ class PatchMultiGraspNet(nn.Module):
         f = F.adaptive_avg_pool2d(f, 1)
         f = torch.flatten(f, 1)
 
+        # grl domain classifier
+        if self.use_grl:
+            domain_cls = self.domain_cls(f)
+
         # get theta, theta_offset and width
         theta_cls = self.theta_cls(f)
         theta_offset = self.theta_offset(f)
@@ -436,6 +451,8 @@ class PatchMultiGraspNet(nn.Module):
         pred = self.anchor_cls(f)
         offset = self.offset_reg(f).view(-1, self.k_cls, 3)
 
+        if self.use_grl:
+            return domain_cls, pred, offset, theta_cls, theta_offset, width_reg
         return features, pred, offset, theta_cls, theta_offset, width_reg
 
 

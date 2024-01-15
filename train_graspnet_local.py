@@ -25,7 +25,8 @@ from dataset.pc_dataset_tools import (data_process, get_center_group_label,
                                       get_ori_grasp_label, process_local_data)
 from dataset.utils import shift_anchors
 from models.anchornet import AnchorGraspNet
-from models.localgraspnet import PatchMultiGraspNet, PointMultiGraspNet
+from models.localgraspnet import LinearLNReLU, PatchMultiGraspNet, PointMultiGraspNet
+from models.gradient_reversal import GradientReversal
 from models.losses import compute_multicls_loss, compute_theta_width_loss
 from models.utils import BNMomentumScheduler
 from train_utils import *
@@ -329,7 +330,8 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
         'losses': {},
         'multi_cls_loss': 0,
         'offset_loss': 0,
-        'theta_loss': 0
+        'theta_loss': 0,
+        'domain_loss': 0
     }
     valid_center_num, total_center_num = 0, 0
 
@@ -345,6 +347,7 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
     sum_local_loss = 0
     sum_offset_loss = 0
     sum_theta_loss = 0
+    sum_domain_loss = 0
     sum_theta_loss_d = {'reg_loss': 0, 'cls_loss': 0, 'width_loss': 0}
 
     # for anchor shift
@@ -352,7 +355,7 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
 
     data_start = time()
     data_time = 0
-    for _, _, _, data_list in tqdm(train_data, desc='train', ncols=80):
+    for idxs, _, _, _, data_list in tqdm(train_data, desc='train', ncols=80):
         data_time += time() - data_start
         batch_idx += 1
 
@@ -385,7 +388,7 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
 
         # network
         if args.patch_only:
-            _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
+            features, pred, offset, theta_cls, theta_offset, width_reg = localnet(
                 local_patches)
         else:
             if args.use_fullpc:
@@ -395,7 +398,7 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
                                                         3).contiguous()
             else:
                 input_pcs = local_partialpcs
-            _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
+            features, pred, offset, theta_cls, theta_offset, width_reg = localnet(
                 input_pcs, local_patches)
 
         # cal valid center num
@@ -421,6 +424,14 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
                 # stop when stable
                 # if error < 1e-2:
                 #     shift_epoch = 0
+
+        # get domain cls loss
+        if args.use_grl:
+            scene_idxs = idxs // 256
+            scene_idxs = scene_idxs[:, None].repeat(1, args.center_num)
+            scene_idxs = scene_idxs.reshape(-1).cuda()
+            domain_loss = F.nll_loss(F.log_softmax(features, 1), scene_idxs)
+            print(domain_loss.item())
 
         # get theta loss
         theta_lossd = compute_theta_width_loss(theta_cls,
@@ -450,6 +461,8 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
                                                             args=args)
         # suppress offset_loss
         loss = multi_cls_loss + offset_loss + theta_loss
+        if args.use_grl:
+            loss += domain_loss
 
         # backward every step
         loss.backward()
@@ -465,6 +478,8 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
         sum_theta_loss += theta_loss.item()
         sum_local_loss += multi_cls_loss.item()
         sum_offset_loss += offset_loss.item()
+        if args.use_grl:
+            sum_domain_loss += domain_loss.item()
         for key in theta_losses:
             sum_theta_loss_d[key] += theta_losses[key].item()
 
@@ -487,6 +502,9 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
             logging.info(
                 f'multi_cls_loss: {sum_local_loss / log_batch_cnt:.4f}')
             logging.info(f'offset_loss: {sum_offset_loss / log_batch_cnt:.4f}')
+            if args.use_grl:
+                logging.info(
+                    f'domain_loss: {sum_domain_loss / log_batch_cnt:.4f}')
             logging.info(
                 f'valid center == {valid_center_num / total_center_num:.2f}')
             # reset loss stat
@@ -495,6 +513,7 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
             sum_offset_loss = 0
             sum_theta_loss = 0
             sum_theta_loss_d = {'reg_loss': 0, 'cls_loss': 0, 'width_loss': 0}
+            sum_domain_loss = 0
 
         # train result update
         results['loss'] += theta_loss.item()
@@ -506,6 +525,8 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
             results['losses'][key] += value.item()
         results['multi_cls_loss'] += multi_cls_loss.item()
         results['offset_loss'] += offset_loss.item()
+        if args.use_grl:
+            results['domain_loss'] += domain_loss.item()
 
         data_start = time()
 
@@ -517,18 +538,21 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
         results['losses'][key] /= batch_idx
     results['multi_cls_loss'] /= batch_idx
     results['offset_loss'] /= batch_idx
+    if args.use_grl:
+        results['domain_loss'] /= batch_idx
     return results
 
 
 def collate_fn(data):
-    rgb, depth, workspace, _ = zip(*data)
+    index, rgb, depth, workspace, _ = zip(*data)
+    index = torch.from_numpy(np.array(index))
     rgb = torch.from_numpy(np.array(rgb))
     depth = torch.from_numpy(np.array(depth))
     workspace = torch.from_numpy(np.array(workspace))
     data_list = []
     for i in range(len(data)):
         data_list.append(data[i][-1])
-    return rgb, depth, workspace, data_list
+    return index, rgb, depth, workspace, data_list
 
 
 def seed_worker(worker_id):
@@ -594,7 +618,8 @@ def run():
                                       mode=args.mode,
                                       model_type=args.model_type,
                                       xyz_mode=args.xyz_mode,
-                                      use_info=args.use_info)
+                                      use_info=args.use_info,
+                                      use_grl=args.use_grl)
         x = torch.randn((48, 64, 64, 6), device='cuda')
         macs, params = clever_format(profile(localnet.cuda(), inputs=(x, )),
                                      '%.3f')
@@ -613,6 +638,7 @@ def run():
 
     localnet_params = sum(p.numel() for p in localnet.backbone.parameters())
     logging.info(f'localnet paras == {localnet_params}')
+
     # load checkpoint and anchors
     shift_epoch = 5
     basic_ranges = torch.linspace(-1, 1, args.anchor_num + 1).cuda()
