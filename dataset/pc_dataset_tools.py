@@ -268,7 +268,7 @@ def process_local_data(data_list,
                        mode='fps',
                        thres=-1.0,
                        min_width=0.01,
-                       max_width=0.15,
+                       max_width=0.10,
                        sample_fullpc=True,
                        aug_scale=False):
     # get local data
