@@ -31,37 +31,54 @@ def get_center_fps(args,
                    depth,
                    random_grasp_depths,
                    camera_pose,
+                   seg_mask,
                    workspace_mask,
-                   remove_table_pc=True):
+                   foregound_sampling=True,
+                   outlier=0.0):
+    h, w, _ = scene_points.shape
+    scene_points = scene_points.reshape(h * w, 3)
+    seg_mask = seg_mask.reshape(h * w)
+    # trans to world frame
+    homo_cloud = torch.cat(
+        (scene_points, torch.ones(
+            (scene_points.shape[0], 1), device='cuda')), 1)
+    cloud_table = torch.mm(homo_cloud, camera_pose.T)
+    cloud_table = cloud_table / cloud_table[:, -1:]
+
+    # get workspace pc
     workspace_mask = (workspace_mask == 1) & (depth > 0)
-    scene_points = scene_points[workspace_mask]
-    if len(scene_points) > args.all_points_num:
-        idxs = np.random.choice(len(scene_points),
+    workspace_mask = workspace_mask.reshape(h * w)
+    if foregound_sampling:
+        foreground = cloud_table[workspace_mask & (seg_mask > 0)]
+    cloud_table = cloud_table[workspace_mask]
+
+    # remove outlier
+    if foregound_sampling:
+        xmin, ymin, zmin = foreground[:, :3].min(axis=0)[0]
+        xmax, ymax, zmax = foreground[:, :3].max(axis=0)[0]
+        mask_x = ((cloud_table[:, 0] > xmin - outlier) &
+                  (cloud_table[:, 0] < xmax + outlier))
+        mask_y = ((cloud_table[:, 1] > ymin - outlier) &
+                  (cloud_table[:, 1] < ymax + outlier))
+        mask_z = ((cloud_table[:, 2] > zmin - outlier) &
+                  (cloud_table[:, 2] < zmax + outlier))
+        cloud_table_mask = cloud_table[mask_x & mask_y & mask_z &
+                                       (cloud_table[:, 2] > 0.02)]
+    else:
+        cloud_table_mask = cloud_table[cloud_table[:, 2] > 0.02]
+
+    # sample
+    if len(cloud_table_mask) > args.all_points_num:
+        idxs = np.random.choice(len(cloud_table_mask),
                                 args.all_points_num,
                                 replace=False)
-    else:
-        idxs1 = np.arange(len(scene_points))
-        idxs2 = np.random.choice(len(scene_points),
-                                 args.all_points_num - len(scene_points),
-                                 replace=True)
-        idxs = np.concatenate([idxs1, idxs2], axis=0)
-    scene_points = scene_points[idxs]
+    cloud_table_mask = cloud_table_mask[idxs]
 
-    homo_cloud = torch.cat(
-        (scene_points, torch.ones((args.all_points_num, 1), device='cuda')), 1)
-    cloud_table = torch.mm(homo_cloud, camera_pose.T)
-    cloud_table = cloud_table / cloud_table[:, -1][:, None]
-
-    # convert back
-    # cloud_table = np.dot(np.linalg.inv(camera_pose), cloud_table.T).T
-
-    # remove table point
-    cloud_table_mask = cloud_table
-    if remove_table_pc:
-        cloud_table_mask = cloud_table_mask[cloud_table[:, 2] > 0.020]
-
+    # fps to get centers
     pc_choice, _ = sample_farthest_points(cloud_table_mask[None, :, :3],
                                           K=args.center_num,
+                                          lengths=torch.IntTensor(
+                                              [len(cloud_table_mask)]).cuda(),
                                           random_start_point=True)
     pc_choice = pc_choice.squeeze()
 
