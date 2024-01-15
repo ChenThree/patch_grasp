@@ -350,8 +350,8 @@ def inference():
 
             rgb, depth, gtdepth = rgb.cuda(), depth.cuda(), gtdepth.cuda()
             # get scene points
-            view_points, masks, idxs = test_data.dataset.helper.to_scene_points(
-                rgb, depth, include_rgb=True)
+            view_points, all_points, masks, idxs = test_data.dataset.helper.to_scene_points(
+                rgb, depth, include_rgb=True, with_all=True)
             points = view_points[..., :3]
             view_points = view_points.squeeze()
             gtpcs, masks, idxs = test_data.dataset.helper.to_scene_points(
@@ -367,13 +367,11 @@ def inference():
             # load workspace
             scene_id = grasppaths[0].split('/')[-3].split('_')[-1]
             ann_id = grasppaths[0].split('/')[-1].split('_')[0]
-            rgb = graspnet.loadRGB(int(scene_id), camera, int(ann_id))
-            depth = graspnet.loadDepth(int(scene_id), camera,
-                                       int(ann_id)).astype(np.float32)
-            scene_points = get_scene_points(depth)
             workspace_coord = graspnet.loadWorkSpace(int(scene_id), camera,
                                                      int(ann_id))
-            workspace_mask = np.zeros((720, 1280))
+            workspace_mask = torch.zeros((720, 1280),
+                                         device='cuda',
+                                         dtype=torch.bool)
             workspace_mask[workspace_coord[1]:workspace_coord[3],
                            workspace_coord[0]:workspace_coord[2]] = 1
 
@@ -388,6 +386,8 @@ def inference():
                              f'scene_{scene_id.zfill(4)}', camera,
                              'cam0_wrt_table.npy'))
             camera_pose = np.matmul(align_mat, camera_pose)
+            camera_pose = torch.from_numpy(camera_pose).to(device='cuda',
+                                                           dtype=torch.float32)
 
             # seg local pcs
             gg = GraspNetGraspGroup()
@@ -403,15 +403,14 @@ def inference():
                 start = time()
 
                 # foreground sampling
-                local_centers = get_center_fps(args,
-                                               scene_points,
-                                               depth,
-                                               random_grasp_depths,
-                                               camera_pose,
-                                               workspace_mask,
-                                               remove_table_pc=True)
-                local_centers = torch.from_numpy(local_centers).to(
-                    device='cuda', dtype=torch.float32)
+                local_centers = get_center_fps(
+                    args,
+                    all_points.squeeze().transpose(0, 1),
+                    depth.squeeze().T,
+                    torch.from_numpy(random_grasp_depths).cuda(),
+                    camera_pose,
+                    workspace_mask,
+                    remove_table_pc=True)
 
                 # get guidance time
                 if batch_idx > 0:
@@ -438,17 +437,17 @@ def inference():
                     intrinsics = get_camera_intrinsic()
                     fx, fy = intrinsics[0, 0], intrinsics[1, 1]
                     cx, cy = intrinsics[0, 2], intrinsics[1, 2]
-                    centers_t = torch.zeros_like(local_centers[:, :2],
-                                                 device='cuda')
-                    centers_t[:,
-                              0] = local_centers[:,
-                                                 0] / local_centers[:,
-                                                                    2] * fx + cx
-                    centers_t[:,
-                              1] = local_centers[:,
-                                                 0] / local_centers[:,
-                                                                    2] * fy + cy
-                    centers_t = ratio * local_centers[:, :2]  # N, 2
+                    centers_t = local_centers[:, :2] / local_centers[:, 2:]
+                    centers_t[:, 0] = centers_t[:, 0] * fx + cx
+                    centers_t[:, 1] = centers_t[:, 1] * fy + cy
+                    # print(len(centers_t))
+                    # plt.imshow(rgb.squeeze().cpu().numpy().transpose(2, 1, 0))
+                    # plt.scatter(centers_t[:, 0].cpu().numpy(),
+                    #             centers_t[:, 1].cpu().numpy(),
+                    #             c='red',
+                    #             s=16)
+                    # plt.savefig('gt_heatmap.png')
+                    # raise RuntimeError
                     # calculate grid pos in original image
                     grid_idxs = grid_idxs[None].expand(len(centers_t), -1, -1,
                                                        -1)
@@ -493,6 +492,19 @@ def inference():
                         min_points=32,
                         is_training=False)
                     local_centers = valid_local_centers[0]
+
+                # print(local_patches.shape)
+                # from time import sleep
+                # for idx in range(args.center_num):
+                #     plt.subplot(131)
+                #     plt.imshow(rgbd.cpu().numpy().transpose(1, 2, 0)[..., :3])
+                #     plt.subplot(132)
+                #     plt.imshow(local_patches[idx, ..., :3].cpu().numpy())
+                #     plt.subplot(133)
+                #     plt.imshow(local_patches[idx, ..., -3].cpu().numpy())
+                #     plt.savefig('local_patch.png', dpi=400)
+                #     sleep(1)
+                # raise RuntimeError
 
                 # norm space
                 if args.norm_space and local_patches is not None:
@@ -623,7 +635,7 @@ def inference():
         f'Total: {time_guidance + time_data + time_6d + time_colli + time_nms:.3f} ms'
     )
     logging.info(
-        f'2d: {time_guidance:.3f} ms  data: {time_data:.3f} ms  6d: {time_6d:.3f} ms  colli: {time_colli:.3f} ms  nms: {time_nms:.3f} ms'
+        f'guidance: {time_guidance:.3f} ms  data: {time_data:.3f} ms  6d: {time_6d:.3f} ms  colli: {time_colli:.3f} ms  nms: {time_nms:.3f} ms'
     )
 
 
