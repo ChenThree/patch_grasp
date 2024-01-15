@@ -155,20 +155,26 @@ class ResNet(nn.Module):
         self.conv_blocks = nn.ModuleList()
         self.dedifferential = dedifferential
         if dedifferential:
-            self.stem_rgb = nn.Sequential(
+            self.embed_rgb = nn.Sequential(
                 nn.Conv2d(in_channels=3,
                           out_channels=self.in_channels // 2,
-                          kernel_size=5,
+                          kernel_size=1,
                           stride=1,
-                          padding=2,
                           bias=False), nn.BatchNorm2d(self.in_channels // 2))
-            self.stem_feat = nn.Sequential(
+            self.embed_feat = nn.Sequential(
                 nn.Conv2d(in_channels=in_dim - 3,
                           out_channels=self.in_channels // 2,
+                          kernel_size=1,
+                          stride=1,
+                          bias=False), nn.BatchNorm2d(self.in_channels // 2))
+            self.stem = nn.Sequential(
+                nn.Conv2d(in_channels=self.in_channels,
+                          out_channels=self.in_channels,
                           kernel_size=5,
                           stride=1,
                           padding=2,
-                          bias=False), nn.BatchNorm2d(self.in_channels // 2))
+                          bias=False), nn.BatchNorm2d(self.in_channels),
+                nn.LeakyReLU(inplace=True))
         else:
             self.stem = nn.Sequential(
                 nn.Conv2d(in_channels=in_dim,
@@ -194,12 +200,11 @@ class ResNet(nn.Module):
     def forward(self, x):
         outs = []
         if self.dedifferential:
-            x = torch.cat([self.stem_rgb(x[:, :3]),
-                           self.stem_feat(x[:, 3:])], 1)
+            x = torch.cat([self.embed_rgb(x[:, :3]),
+                           self.embed_feat(x[:, 3:])], 1)
             # x = self.stem_rgb(x[:, :3]) + self.stem_feat(x[:, 3:])
             x = F.leaky_relu(x, inplace=True)
-        else:
-            x = self.stem(x)
+        x = self.stem(x)
         for i in range(len(self.conv_blocks)):
             x = self.conv_blocks[i](x)
             outs.append(x)

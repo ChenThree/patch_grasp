@@ -1,3 +1,4 @@
+import math
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -53,13 +54,12 @@ class EquiResBlock(nn.Module):
         self.relu = enn.ReLU(self.feat_type_hid)
 
         self.shortcut = enn.IdentityModule(self.feat_type_in)
-        if stride != 1 or in_channels != EquiResBlock.expansion * out_channels:
+        if stride != 1 or in_channels != out_channels:
             self.shortcut = enn.SequentialModule(
                 enn.R2Conv(self.feat_type_in,
                            self.feat_type_hid,
                            stride=stride,
-                           kernel_size=kernel_size,
-                           padding=(kernel_size - 1) // 2,
+                           kernel_size=1,
                            initialize=initialize),
                 enn.InnerBatchNorm(self.feat_type_hid))
 
@@ -162,111 +162,124 @@ class EquiResNet(nn.Module):
                  in_dim,
                  num_planes,
                  num_blocks,
-                 dedifferential=True,
                  N=8,
+                 dedifferential=True,
+                 fix_param=True,
                  flip=False,
                  quotient=False,
                  initialize=True):
         super().__init__()
         # mul 4 for BottleNeck to get the same dim as BasicBlock
         self.block = block
+        self.fix_param = fix_param
+        self.dedifferential = dedifferential
+        self.ori_in_channels = num_planes[0]
+        self.feat_dim = num_planes[-1]
+
+        if flip:
+            self.r2_act = gspaces.FlipRot2dOnR2(N=N)
+        else:
+            self.r2_act = gspaces.Rot2dOnR2(N=N)
+        if quotient:
+            if flip:
+                self.rep = self.r2_act.quotient_repr((None, 2))
+            else:
+                self.rep = self.r2_act.quotient_repr(2)
+        else:
+            self.rep = self.r2_act.regular_repr
+
+        # adopt multiplier to preserve para number
+        print('original channels:', num_planes)
         for i in range(len(num_planes)):
-            num_planes[i] //= N
+            if fix_param:
+                num_planes[i] = int(round(num_planes[i] / math.sqrt(N)))
+            else:
+                num_planes[i] //= N
+        print('actual channels:', num_planes)
         self.in_channels = num_planes[
             0] * 4 if block is BottleNeck else num_planes[0]
         self.conv_blocks = nn.ModuleList()
-        self.dedifferential = dedifferential
 
-        if block is EquiResBlock:
-            if flip:
-                self.r2_act = gspaces.FlipRot2dOnR2(N=N)
-            else:
-                self.r2_act = gspaces.Rot2dOnR2(N=N)
-            if quotient:
-                if flip:
-                    self.rep = self.r2_act.quotient_repr((None, 2))
-                else:
-                    self.rep = self.r2_act.quotient_repr(2)
-            else:
-                self.rep = self.r2_act.regular_repr
-
-            if self.dedifferential:
-                self.embed_rgb = nn.Sequential(
-                    nn.Conv2d(in_channels=3,
-                              out_channels=N * self.in_channels // 2,
-                              kernel_size=1,
-                              stride=1,
-                              bias=False),
-                    nn.BatchNorm2d(N * self.in_channels // 2))
-                self.embed_coord = nn.Sequential(
-                    nn.Conv2d(in_channels=3,
-                              out_channels=N * self.in_channels // 2,
-                              kernel_size=1,
-                              stride=1,
-                              bias=False),
-                    nn.BatchNorm2d(N * self.in_channels // 2))
-                in_feat_type = enn.FieldType(self.r2_act,
-                                             self.in_channels * [self.rep])
-                self.stem = enn.SequentialModule(
-                    enn.R2Conv(enn.FieldType(
-                        self.r2_act,
-                        N * self.in_channels * [self.r2_act.trivial_repr]),
-                               in_feat_type,
-                               kernel_size=5,
-                               padding=2,
-                               initialize=initialize),
-                    enn.InnerBatchNorm(in_feat_type),
-                    enn.ReLU(in_feat_type),
-                )
-            else:
-                in_feat_type = enn.FieldType(self.r2_act,
-                                             self.in_channels * [self.rep])
-                self.stem = enn.SequentialModule(
-                    enn.R2Conv(enn.FieldType(
-                        self.r2_act, in_dim * [self.r2_act.trivial_repr]),
-                               in_feat_type,
-                               kernel_size=5,
-                               padding=2,
-                               initialize=initialize),
-                    enn.InnerBatchNorm(in_feat_type),
-                    enn.ReLU(in_feat_type),
-                )
+        if self.dedifferential:
+            self.embed_rgb = nn.Sequential(
+                nn.Conv2d(in_channels=3,
+                          out_channels=self.ori_in_channels // 2,
+                          kernel_size=1,
+                          stride=1,
+                          bias=False),
+                nn.BatchNorm2d(self.ori_in_channels // 2))
+            self.embed_feat = nn.Sequential(
+                nn.Conv2d(in_channels=in_dim - 3,
+                          out_channels=self.ori_in_channels // 2,
+                          kernel_size=1,
+                          stride=1,
+                          bias=False),
+                nn.BatchNorm2d(self.ori_in_channels // 2))
+            in_trivial_type = enn.FieldType(
+                self.r2_act, self.ori_in_channels * [self.r2_act.trivial_repr])
+            in_feat_type = enn.FieldType(self.r2_act,
+                                         self.in_channels * [self.rep])
+            self.stem = enn.SequentialModule(
+                enn.R2Conv(in_trivial_type,
+                           in_feat_type,
+                           kernel_size=5,
+                           padding=2,
+                           initialize=initialize),
+                enn.InnerBatchNorm(in_feat_type),
+                enn.ReLU(in_feat_type),
+            )
         else:
-            raise NotImplementedError
+            in_trivial_type = enn.FieldType(self.r2_act,
+                                            in_dim * [self.r2_act.trivial_repr])
+            in_feat_type = enn.FieldType(self.r2_act,
+                                         self.in_channels * [self.rep])
+            self.stem = enn.SequentialModule(
+                enn.R2Conv(in_trivial_type,
+                           in_feat_type,
+                           kernel_size=5,
+                           padding=2,
+                           initialize=initialize),
+                enn.InnerBatchNorm(in_feat_type),
+                enn.ReLU(in_feat_type),
+            )
 
         for i in range(len(num_blocks)):
             self.conv_blocks.append(
-                self._make_layer(block, num_planes[i], num_blocks[i], 2))
+                self._make_layer(block, num_planes[i], num_blocks[i], 2, N))
 
-    def _make_layer(self, block, out_channels, num_block, stride):
+        # preserve output channel
+        if self.fix_param:
+            self.out_layer = nn.Sequential(
+                nn.Conv2d(in_channels=self.in_channels * N,
+                          out_channels=self.feat_dim,
+                          kernel_size=1,
+                          stride=1,
+                          bias=False), nn.BatchNorm2d(self.feat_dim),
+                nn.LeakyReLU(inplace=True))
+
+    def _make_layer(self, block, out_channels, num_block, stride, N):
         strides = [stride] + [1] * (num_block - 1)
         layers = []
         for stride in strides:
-            layers.append(block(self.in_channels, out_channels, stride))
+            layers.append(block(self.in_channels, out_channels, stride, N=N))
             self.in_channels = out_channels * block.expansion
         return nn.Sequential(*layers)
 
     def forward(self, x):
         outs = []
         if self.dedifferential:
-            x = torch.cat(
-                [self.embed_rgb(x[:, :3]),
-                 self.embed_coord(x[:, 3:])], 1)
+            x = torch.cat([self.embed_rgb(x[:, :3]),
+                           self.embed_feat(x[:, 3:])], 1)
             x = F.relu(x, inplace=True)
-            x = enn.GeometricTensor(
-                x,
-                enn.FieldType(self.r2_act,
-                              x.shape[1] * [self.r2_act.trivial_repr]))
-            x = self.stem(x)
-        else:
-            x = enn.GeometricTensor(
-                x,
-                enn.FieldType(self.r2_act,
-                              x.shape[1] * [self.r2_act.trivial_repr]))
-            x = self.stem(x)
+        x = enn.GeometricTensor(
+            x,
+            enn.FieldType(self.r2_act, x.shape[1] * [self.r2_act.trivial_repr]))
+        x = self.stem(x)
         for i in range(len(self.conv_blocks)):
             x = self.conv_blocks[i](x)
             outs.append(x.tensor)
+        if self.fix_param:
+            outs.append(self.out_layer(outs[-1]))
         return outs
 
 
