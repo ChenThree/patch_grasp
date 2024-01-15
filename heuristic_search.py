@@ -47,32 +47,28 @@ def get_center_fps(args,
         idxs = np.concatenate([idxs1, idxs2], axis=0)
     scene_points = scene_points[idxs]
 
-    homo_cloud = np.concatenate((scene_points, np.ones(
-        (args.all_points_num, 1))),
-                                axis=1)
-    cloud_table = np.dot(camera_pose, homo_cloud.T).T
+    homo_cloud = torch.cat(
+        (scene_points, torch.ones((args.all_points_num, 1), device='cuda')), 1)
+    cloud_table = torch.mm(homo_cloud, camera_pose.T)
     cloud_table = cloud_table / cloud_table[:, -1][:, None]
 
     # convert back
     # cloud_table = np.dot(np.linalg.inv(camera_pose), cloud_table.T).T
 
     # remove table point
+    cloud_table_mask = cloud_table
     if remove_table_pc:
-        cloud_table_mask = cloud_table[cloud_table[:, 2] > 0.020]
-    else:
-        cloud_table_mask = cloud_table
+        cloud_table_mask = cloud_table_mask[cloud_table[:, 2] > 0.020]
 
-    pc_choice, _ = sample_farthest_points(torch.from_numpy(
-        cloud_table_mask[:, :3][None, ...]).cuda(),
+    pc_choice, _ = sample_farthest_points(cloud_table_mask[None, :, :3],
                                           K=args.center_num,
                                           random_start_point=True)
-    pc_choice = pc_choice[0].cpu().numpy()
+    pc_choice = pc_choice.squeeze()
 
-    pc_choice[:, 2] += random_grasp_depths / 1000.0
-
-    pc_choice_homo = np.concatenate((pc_choice, np.ones((args.center_num, 1))),
-                                    axis=1)
-    pc_choice_camera = np.dot(np.linalg.inv(camera_pose), pc_choice_homo.T).T
+    pc_choice_homo = torch.cat(
+        (pc_choice, torch.ones((args.center_num, 1), device='cuda')), 1)
+    pc_choice_camera = torch.mm(pc_choice_homo, torch.linalg.inv(camera_pose).T)
+    pc_choice_camera[:, 2] += random_grasp_depths / 1000.0
 
     # vispc1 = o3d.geometry.PointCloud()
     # vispc1.points = o3d.utility.Vector3dVector(pc_choice_homo[:, :3] + np.array([0, 0, 0.02]))
