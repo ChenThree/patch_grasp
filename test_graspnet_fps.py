@@ -317,6 +317,7 @@ def inference():
     localnet = localnet.cuda()
 
     # Load checkpoint
+    localnet.eval()
     checkpoint = torch.load(args.checkpoint_path)
     localnet.load_state_dict(checkpoint['local'])
 
@@ -328,8 +329,6 @@ def inference():
     anchors['beta'] = checkpoint['beta']
     logging.info('Using saved anchors')
     logging.info('-> loaded checkpoint %s ' % (args.checkpoint_path))
-    # network eval mode
-    localnet.eval()
 
     time_guidance, time_data, time_6d, time_colli, time_nms = 0, 0, 0, 0, 0
     # random_width = np.array([0.08, 0.10, 0.12])
@@ -367,6 +366,7 @@ def inference():
             # load workspace
             scene_id = grasppaths[0].split('/')[-3].split('_')[-1]
             ann_id = grasppaths[0].split('/')[-1].split('_')[0]
+            seg_mask = graspnet.loadMask(int(scene_id), camera, int(ann_id))
             workspace_coord = graspnet.loadWorkSpace(int(scene_id), camera,
                                                      int(ann_id))
             workspace_mask = torch.zeros((720, 1280),
@@ -409,11 +409,13 @@ def inference():
                     depth.squeeze().T,
                     torch.from_numpy(random_grasp_depths).cuda(),
                     camera_pose,
+                    torch.from_numpy(seg_mask).cuda(),
                     workspace_mask,
-                    remove_table_pc=True)
+                    foregound_sampling=True)
 
                 # get guidance time
                 if batch_idx > 0:
+                    torch.cuda.synchronize()
                     time_guidance += time() - start
                     start = time()
 
@@ -514,6 +516,7 @@ def inference():
 
                 # get data time
                 if batch_idx > 0:
+                    torch.cuda.synchronize()
                     time_data += time() - start
                     start = time()
 
@@ -556,7 +559,7 @@ def inference():
                 # pred_grasp = torch.from_numpy(pred_grasp).cuda()
                 # get 6d time
                 if batch_idx > 0:
-                    # torch.cuda.synchronize()
+                    torch.cuda.synchronize()
                     time_6d += time() - start
                     start = time()
 
@@ -576,20 +579,22 @@ def inference():
 
                 # get collision detect
                 if batch_idx > 0:
+                    torch.cuda.synchronize()
                     time_colli += time() - start
                     start = time()
 
                 # Dump results for evaluation
-                # gg = GraspNetGraspGroup()
-                for pred_g in pred_gg:
-                    g = GraspNetGrasp(pred_g.score, pred_g.width,
-                                      pred_g.height, pred_g.depth,
-                                      pred_g.rotation.reshape(9, ),
-                                      pred_g.translation, -1)
-                    gg.add(g)
+                gg = GraspNetGraspGroup(np.zeros((len(pred_gg), 17)))
+                gg.scores = pred_gg.scores
+                gg.widths = pred_gg.widths
+                gg.heights = pred_gg.heights
+                gg.depths = pred_gg.depths
+                gg.rotation_matrices = pred_gg.rotations
+                gg.translations = pred_gg.translations
+                gg.object_ids = np.full((len(pred_gg), ), -1)
 
-            gg = gg.nms(0.03, 30 / 180 * np.pi)
-            gg = gg.sort_by_score()
+            # gg = gg.nms(0.03, 30 / 180 * np.pi)
+            # gg = gg.sort_by_score()
 
             if batch_idx > 0:
                 torch.cuda.synchronize()
