@@ -253,11 +253,16 @@ class PointCloudHelper:
     def to_scene_points(self,
                         rgbs: torch.Tensor,
                         depths: torch.Tensor,
-                        include_rgb=True):
+                        include_rgb=True,
+                        with_all=False):
         batch_size = rgbs.shape[0]
         feature_len = 3 + 3 * include_rgb
-        points_all = -torch.ones((batch_size, self.all_points_num, feature_len),
-                                 dtype=torch.float32).cuda()
+        points = -torch.ones((batch_size, self.all_points_num, feature_len),
+                             dtype=torch.float32).cuda()
+        if with_all:
+            points_all = -torch.ones(
+                (batch_size, rgbs.shape[2], rgbs.shape[3], 3),
+                dtype=torch.float32).cuda()
         # cal z
         idxs = []
         masks = (depths > 0)
@@ -266,26 +271,30 @@ class PointCloudHelper:
         cur_ys = self.points_y.cuda() * cur_zs
         for i in range(batch_size):
             # convert point cloud to xyz maps
-            points = torch.stack([cur_xs[i], cur_ys[i], cur_zs[i]], axis=-1)
+            cur_points = torch.stack([cur_xs[i], cur_ys[i], cur_zs[i]], axis=-1)
+            if with_all:
+                points_all[i] = cur_points
             # remove zero depth
             mask = masks[i]
-            points = points[mask]
+            cur_points = cur_points[mask]
             colors = rgbs[i][:, mask].T
 
             # random sample if points more than required
-            if len(points) >= self.all_points_num:
-                cur_idxs = fast_sample(len(points), self.all_points_num)
-                points = points[cur_idxs]
+            if len(cur_points) >= self.all_points_num:
+                cur_idxs = fast_sample(len(cur_points), self.all_points_num)
+                cur_points = cur_points[cur_idxs]
                 colors = colors[cur_idxs]
                 # save idxs for concat fusion
                 idxs.append(cur_idxs)
 
             # concat rgb and features after translation
             if include_rgb:
-                points_all[i] = torch.concat([points, colors], axis=1)
+                points[i] = torch.concat([cur_points, colors], axis=1)
             else:
-                points_all[i] = points
-        return points_all, idxs, masks
+                points[i] = cur_points
+        if with_all:
+            return points, points_all, idxs, masks
+        return points, idxs, masks
 
     def to_xyz_maps(self, depths):
         # downsample
