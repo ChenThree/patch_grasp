@@ -218,7 +218,7 @@ class PatchMultiGraspNet(nn.Module):
                  model_type='small',
                  xyz_mode=None,
                  use_info=False,
-                 use_grl=True):
+                 use_grl=False):
         super().__init__()
         self.anchor_w = anchor_w
         self.theta_k_cls = theta_k_cls

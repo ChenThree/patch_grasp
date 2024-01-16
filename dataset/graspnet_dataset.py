@@ -266,4 +266,4 @@ class PartGraspDataset():
 
         local_path = self.localdatapath[index]
         local_data = dict(np.load(local_path, allow_pickle=True))
-        return rgb, depth, workspace, local_data
+        return index, rgb, depth, workspace, local_data
