@@ -218,9 +218,11 @@ class CoordResNet(nn.Module):
                  in_dim,
                  num_planes,
                  num_blocks,
-                 dedifferential=True):
+                 dedifferential=True,
+                 gated=True):
         super().__init__()
         self.dedifferential = dedifferential
+        self.gated = gated
         # mul 4 for BottleNeck to get the same dim as BasicBlock
         self.in_channels = num_planes[
             0] * 4 if block is BottleNeck else num_planes[0]
@@ -228,39 +230,57 @@ class CoordResNet(nn.Module):
         if dedifferential:
             self.de_blocks = nn.ModuleList()
             self.de_blocks_coord = nn.ModuleList()
-            self.stem_rgb = nn.Sequential(
+            self.embed_rgb = nn.Sequential(
                 nn.Conv2d(in_channels=3,
                           out_channels=self.in_channels // 2,
-                          kernel_size=5,
+                          kernel_size=1,
                           stride=1,
-                          padding=2,
                           bias=False), nn.BatchNorm2d(self.in_channels // 2))
-            self.stem_feat = nn.Sequential(
+            self.embed_feat = nn.Sequential(
                 nn.Conv2d(in_channels=in_dim - 3,
                           out_channels=self.in_channels // 2,
+                          kernel_size=1,
+                          stride=1,
+                          bias=False), nn.BatchNorm2d(self.in_channels // 2))
+            self.stem = nn.Sequential(
+                nn.Conv2d(in_channels=self.in_channels,
+                          out_channels=self.in_channels,
                           kernel_size=5,
                           stride=1,
                           padding=2,
-                          bias=False), nn.BatchNorm2d(self.in_channels // 2))
+                          bias=False), nn.BatchNorm2d(self.in_channels),
+                nn.LeakyReLU(inplace=True))
         else:
             self.stem = nn.Sequential(
                 nn.Conv2d(in_channels=in_dim,
                           out_channels=self.in_channels,
-                          kernel_size=7,
+                          kernel_size=5,
                           stride=1,
-                          padding=3,
+                          padding=2,
                           bias=False), nn.BatchNorm2d(self.in_channels),
                 nn.LeakyReLU(inplace=True))
 
         for i in range(len(num_blocks)):
             if dedifferential:
-                self.de_blocks.append(
-                    nn.Sequential(
-                        nn.Conv2d(self.in_channels, self.in_channels, 1),
-                        nn.BatchNorm2d(self.in_channels)))
-                self.de_blocks_coord.append(
-                    nn.Sequential(nn.Conv2d(3, self.in_channels, 1),
-                                  nn.BatchNorm2d(self.in_channels)))
+                if gated:
+                    self.de_blocks_coord.append(
+                        nn.Sequential(
+                            nn.Conv2d(3, self.in_channels // 2, 1),
+                            nn.BatchNorm2d(self.in_channels // 2),
+                            nn.LeakyReLU(True),
+                            nn.Conv2d(self.in_channels // 2, self.in_channels,
+                                      1), nn.BatchNorm2d(self.in_channels),
+                            nn.LeakyReLU(True),
+                            nn.Conv2d(self.in_channels, self.in_channels, 1),
+                            nn.Sigmoid()))
+                else:
+                    self.de_blocks.append(
+                        nn.Sequential(
+                            nn.Conv2d(self.in_channels, self.in_channels, 1),
+                            nn.BatchNorm2d(self.in_channels)))
+                    self.de_blocks_coord.append(
+                        nn.Sequential(nn.Conv2d(3, self.in_channels, 1),
+                                      nn.BatchNorm2d(self.in_channels)))
                 self.conv_blocks.append(
                     self._make_layer(block, num_planes[i], num_blocks[i], 2))
             else:
@@ -280,20 +300,23 @@ class CoordResNet(nn.Module):
         outs = []
         coord = x[:, 3:].clone()
         if self.dedifferential:
-            # x = self.stem_rgb(x[:, :3]) + self.stem_coord(coord)
-            x = torch.cat([self.stem_rgb(x[:, :3]), self.stem_feat(coord)], 1)
+            # x = self.embed_rgb(x[:, :3]) + self.embed_coord(coord)
+            x = torch.cat([self.embed_rgb(x[:, :3]), self.embed_feat(coord)], 1)
             x = F.leaky_relu(x, inplace=True)
-        else:
-            x = self.stem(x)
+        x = self.stem(x)
         for i in range(len(self.conv_blocks)):
             # dowmsample
             if i > 0:
                 coord = F.interpolate(coord, scale_factor=0.5, mode='nearest')
             if self.dedifferential:
-                x = F.leaky_relu(self.de_blocks[i](x) +
-                                 self.de_blocks_coord[i](coord),
-                                 inplace=True)
-                x = self.conv_blocks[i](x)
+                if self.gated:
+                    spatial_gate = self.de_blocks_coord[i](coord)
+                    x = self.conv_blocks[i](x * spatial_gate)
+                else:
+                    x = F.leaky_relu(self.de_blocks[i](x) +
+                                     self.de_blocks_coord[i](coord),
+                                     inplace=True)
+                    x = self.conv_blocks[i](x)
             else:
                 x = torch.cat([x, coord], 1)
                 x = self.conv_blocks[i](x)
