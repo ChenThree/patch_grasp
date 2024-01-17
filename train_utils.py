@@ -342,7 +342,7 @@ def get_optimizer(args, params):
     if args.optim.lower() == 'adam':
         optimizer = optim.Adam(params, lr=args.lr)
     elif args.optim.lower() == 'adamw':
-        optimizer = optim.AdamW(params, lr=args.lr, weight_decay=1e-2)
+        optimizer = optim.AdamW(params, lr=args.lr, weight_decay=5e-2)
     elif args.optim.lower() == 'sgd':
         optimizer = optim.SGD(params,
                               lr=args.lr,

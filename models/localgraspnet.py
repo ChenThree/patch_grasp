@@ -218,7 +218,8 @@ class PatchMultiGraspNet(nn.Module):
                  model_type='small',
                  xyz_mode=None,
                  use_info=False,
-                 use_grl=False):
+                 use_grl=False,
+                 pool='avg'):
         super().__init__()
         self.anchor_w = anchor_w
         self.theta_k_cls = theta_k_cls
@@ -228,7 +229,11 @@ class PatchMultiGraspNet(nn.Module):
         self.xyz_mode = mode
         self.use_info = use_info
         self.use_grl = use_grl
+        self.pool = pool
+        assert pool in ['avg', 'max', 'linear']
+
         logging.info(f'Localnet use_info is set to {use_info}')
+        logging.info(f'Using {pool} feature pooling layer')
         if xyz_mode == 'pos_encode':
             self.embed_dim = 72
             self.patch_dim = 3 + self.embed_dim  # rgb + pos_encoding
@@ -366,6 +371,16 @@ class PatchMultiGraspNet(nn.Module):
         else:
             raise NotImplementedError
 
+        # feature pooling
+        if pool == 'max':
+            self.pool_layer = nn.AdaptiveMaxPool2d(1)
+        elif pool == 'avg':
+            self.pool_layer = nn.AdaptiveAvgPool2d(1)
+        else:
+            # feature maps size should be BxCx4x4
+            # no padding to get linear
+            self.pool_layer = nn.Conv2d(feat_dim, feat_dim, 4, 1, 0)
+
         info_dim, neck_dim = 2, 256
 
         # gradient reveral layer
@@ -431,9 +446,8 @@ class PatchMultiGraspNet(nn.Module):
             f = features[-1]
         else:
             f = features
-        # f = F.adaptive_max_pool2d(f, 1)
-        f = F.adaptive_avg_pool2d(f, 1)
-        f = torch.flatten(f, 1)
+        # pooling features
+        f = self.pool_layer(f).flatten(1)
 
         # grl domain classifier
         if self.use_grl:
