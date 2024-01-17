@@ -187,8 +187,13 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                 _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
                     local_patches)
             elif args.use_patchpc:
-                pc_group = local_patches[..., 3:].view(len(local_patches), -1,
-                                                       3).contiguous()
+                # interpolate to 32x32=1024 points
+                local_patches = F.interpolate(local_patches.permute(0, 3, 1, 2),
+                                              (32, 32),
+                                              mode='nearest').permute(
+                                                  0, 2, 3, 1)
+                pc_group = local_patches.view(len(local_patches), -1,
+                                              6).contiguous()
                 _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
                     pc_group, local_patches)
             else:
@@ -394,8 +399,13 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
             if args.use_fullpc:
                 input_pcs = local_gtpcs
             elif args.use_patchpc:
-                input_pcs = local_patches[..., 3:].view(len(local_patches), -1,
-                                                        3).contiguous()
+                # interpolate to 32x32=1024 points
+                local_patches = F.interpolate(local_patches.permute(0, 3, 1, 2),
+                                              (32, 32),
+                                              mode='nearest').permute(
+                                                  0, 2, 3, 1)
+                input_pcs = local_patches.view(len(local_patches), -1,
+                                               6).contiguous()
             else:
                 input_pcs = local_partialpcs
             features, pred, offset, theta_cls, theta_offset, width_reg = localnet(
@@ -626,6 +636,8 @@ def run():
         logging.info(f'macs == {macs}  params == {params}')
     else:
         localnet = PointMultiGraspNet(args.anchor_num**2,
+                                      in_dim=6,
+                                      points=args.group_num,
                                       theta_k_cls=6,
                                       embed_dim=args.embed_dim,
                                       dim_expansion=[4, 4],
@@ -636,7 +648,7 @@ def run():
                                       anchor_w=args.anchor_w,
                                       mode=args.mode)
 
-    localnet_params = sum(p.numel() for p in localnet.backbone.parameters())
+    localnet_params = sum(p.numel() for p in localnet.parameters())
     logging.info(f'localnet paras == {localnet_params}')
 
     # load checkpoint and anchors

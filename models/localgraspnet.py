@@ -70,8 +70,10 @@ class PointMultiGraspNet(nn.Module):
 
     def __init__(self,
                  k_cls,
+                 in_dim=6,
+                 points=512,
                  theta_k_cls=6,
-                 embed_dim=16,
+                 embed_dim=256,
                  dim_expansion=[4, 4],
                  pre_blocks=[1, 1],
                  pos_blocks=[1, 1],
@@ -79,25 +81,31 @@ class PointMultiGraspNet(nn.Module):
                  reducers=[4, 4],
                  anchor_w=100.0,
                  dropout_p=0.2,
-                 mode='pointmlp'):
+                 mode='pointmlp',
+                 use_info=True):
         super().__init__()
         self.mode = mode
         self.anchor_w = anchor_w
         self.theta_k_cls = theta_k_cls
         self.k_cls = k_cls  # anchor_num**2
         self.dropout_p = dropout_p
-        self.input_feat_len = 3
+        self.in_dim = in_dim
+        self.use_info = use_info
+        embed_dim //= 16  # to align with patchnet
+
+        logging.info(f'Localnet use_info is set to {use_info}')
+        logging.info(f'Localpcnet with embed_dim == {embed_dim}')
 
         mid_dim, neck_dim = 512, 256
 
         # feature extractor
         if mode == 'pointnet':
-            self.pointnet = PointNetfeat(feature_len=self.input_feat_len)
+            self.pointnet = PointNetfeat(feature_len=self.in_dim)
             point_feat_dim = 1024
         elif mode == 'pointmlp':
-            self.pointmlp = PointMLP(in_dim=self.input_feat_len,
+            self.pointmlp = PointMLP(in_dim=self.in_dim,
                                      feature_dim=None,
-                                     points=512,
+                                     points=points,
                                      embed_dim=embed_dim,
                                      groups=1,
                                      res_expansion=0.25,
@@ -121,7 +129,7 @@ class PointMultiGraspNet(nn.Module):
             logging.info(f'Using MinFCNN as point backbone')
             logging.info(
                 f'channels: ({channels_str}), out_channel: {point_feat_dim}')
-            self.minfcnn = MinkowskiFCNN(in_channel=self.input_feat_len,
+            self.minfcnn = MinkowskiFCNN(in_channel=self.in_dim,
                                          out_channel=point_feat_dim,
                                          channels=channels,
                                          D=3,
@@ -135,7 +143,9 @@ class PointMultiGraspNet(nn.Module):
         self.feature_project = nn.Sequential(
             LinearLNReLU(point_feat_dim, mid_dim), nn.Dropout(dropout_p))
 
-        # stage 1
+        info_dim, neck_dim = 2, 256
+
+        # heads
         self.width_reg = nn.Sequential(LinearLNReLU(mid_dim, neck_dim),
                                        nn.Dropout(dropout_p),
                                        nn.Linear(neck_dim, theta_k_cls))
@@ -145,6 +155,9 @@ class PointMultiGraspNet(nn.Module):
         self.theta_offset = nn.Sequential(LinearLNReLU(mid_dim, neck_dim),
                                           nn.Dropout(dropout_p),
                                           nn.Linear(neck_dim, theta_k_cls))
+        if self.use_info:
+            self.info_layer = LinearLNReLU(info_dim, 32)
+            self.feat_layer = ResMLP(mid_dim + 32, mid_dim)
         self.anchor_cls = nn.Sequential(LinearLNReLU(mid_dim, neck_dim),
                                         nn.Dropout(dropout_p),
                                         nn.Linear(neck_dim, k_cls))
@@ -193,15 +206,19 @@ class PointMultiGraspNet(nn.Module):
                                         device='cuda')
             features = self.minfcnn(mink_input, return_maps=False).F
 
-        features = self.feature_project(features)
+        f = self.feature_project(features)
 
         # get theta, theta_offset and width
-        theta_cls = self.theta_cls(features)
-        theta_offset = self.theta_offset(features)
-        width_reg = self.width_reg(features)
+        theta_cls = self.theta_cls(f)
+        theta_offset = self.theta_offset(f)
+        width_reg = self.width_reg(f)
         # get anchors, offset and z_offset
-        pred = self.anchor_cls(features)
-        offset = self.offset_reg(features).view(-1, self.k_cls, 3)
+        if self.use_info:
+            info = get_grasp_infos(theta_cls, theta_offset, width_reg)
+            info = self.info_layer(info)
+            f = self.feat_layer(f, torch.cat([f, info], 1))
+        pred = self.anchor_cls(f)
+        offset = self.offset_reg(f).view(-1, self.k_cls, 3)
 
         return features, pred, offset, theta_cls, theta_offset, width_reg
 
