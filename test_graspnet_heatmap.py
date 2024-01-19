@@ -89,7 +89,7 @@ parser.add_argument('--use-patchpc', action='store_true')
 parser.add_argument('--use-info',
                     action='store_true',
                     help='wheter use patch-pc to train')
-parser.add_argument('--anchor-w', type=float, default=70.0)
+parser.add_argument('--anchor-w', type=float, default=100.0)
 parser.add_argument('--anchor-num', type=int)
 
 # patch

@@ -23,7 +23,7 @@ with_pc = True
 gripper_width = 0.10  # make -1 < log(width) < 1
 anchor_z = 20.0  # set due to data set grasp pos distribution
 alpha = 0.02  # norm grasp space center range in meter
-random_size = False  # (0.5, 1.5)
+random_size = True  # (0.5, 1.5)
 beta = 0.10  # patch size (beta / 2, beta) in meter
 # larger -> larger perceptive region, samller -> better preserver regional features
 
