@@ -300,7 +300,7 @@ class CoordResNet(nn.Module):
         outs = []
         coord = x[:, 3:].clone()
         if self.dedifferential:
-            # x = self.embed_rgb(x[:, :3]) + self.embed_coord(coord)
+            # x = self.embed_rgb(x[:, :3]) + self.embed_faet(coord)
             x = torch.cat([self.embed_rgb(x[:, :3]), self.embed_feat(coord)], 1)
             x = F.leaky_relu(x, inplace=True)
         x = self.stem(x)
@@ -352,23 +352,33 @@ class RepSurfResNet(nn.Module):
         if dedifferential:
             self.de_blocks = nn.ModuleList()
             self.de_blocks_surf = nn.ModuleList()
+            self.embed_rgb = nn.Sequential(
+                nn.Conv2d(in_channels=3,
+                          out_channels=self.in_channels // 2,
+                          kernel_size=1,
+                          stride=1,
+                          bias=False), nn.BatchNorm2d(self.in_channels // 2))
+            self.embed_feat = nn.Sequential(
+                nn.Conv2d(in_channels=in_dim - 3,
+                          out_channels=self.in_channels // 2,
+                          kernel_size=1,
+                          stride=1,
+                          bias=False), nn.BatchNorm2d(self.in_channels // 2))
+            self.stem = nn.Sequential(
+                nn.Conv2d(in_channels=self.in_channels,
+                          out_channels=self.in_channels,
+                          kernel_size=5,
+                          stride=1,
+                          padding=2,
+                          bias=False), nn.BatchNorm2d(self.in_channels),
+                nn.LeakyReLU(inplace=True))
+        else:
             self.stem = nn.Sequential(
                 nn.Conv2d(in_channels=in_dim,
                           out_channels=self.in_channels,
-                          kernel_size=7,
+                          kernel_size=5,
                           stride=1,
-                          padding=3,
-                          bias=False), nn.BatchNorm2d(self.in_channels))
-            self.stem_surf = nn.Sequential(
-                nn.Conv2d(self.surf_dim + 3, self.in_channels, 1),
-                nn.BatchNorm2d(self.in_channels))
-        else:
-            self.stem = nn.Sequential(
-                nn.Conv2d(in_channels=in_dim + self.surf_dim,
-                          out_channels=self.in_channels,
-                          kernel_size=7,
-                          stride=1,
-                          padding=3,
+                          padding=2,
                           bias=False), nn.BatchNorm2d(self.in_channels),
                 nn.LeakyReLU(inplace=True))
 
@@ -402,9 +412,10 @@ class RepSurfResNet(nn.Module):
         # cal init repsurf
         surfs = self.repsurf(x[:, 3:])
         if self.dedifferential:
-            x = F.leaky_relu(self.stem(x) + self.stem_surf(surfs), inplace=True)
-        else:
-            x = self.stem(torch.cat([x[:, :3], surfs], 1))
+            # x = self.embed_rgb(x[:, :3]) + self.embed_feat(surfs)
+            x = torch.cat([self.embed_rgb(x[:, :3]), self.embed_feat(surfs)], 1)
+            x = F.leaky_relu(x, inplace=True)
+        x = self.stem(x)
         for i in range(len(self.conv_blocks)):
             if self.mode == 'sample':
                 # dowmsample
