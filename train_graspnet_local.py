@@ -675,7 +675,7 @@ def run():
 
     # set optimizer
     optimizer = get_optimizer(args, localnet.parameters())
-    scheduler = optim.lr_scheduler.StepLR(optimizer, 2, 0.3)
+    scheduler = optim.lr_scheduler.StepLR(optimizer, 3, 0.1)
     # scheduler = optim.lr_scheduler.CosineAnnealingLR(
     #     optimizer, args.epochs, eta_min=args.lr / 100, last_epoch=-1)
     # scheduler = optim.lr_scheduler.MultiStepLR(optimizer, [2, 8], 0.1)
