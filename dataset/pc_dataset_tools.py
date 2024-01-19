@@ -2,6 +2,7 @@ from functools import wraps
 from time import time
 from typing import List
 
+import random
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -270,7 +271,8 @@ def process_local_data(data_list,
                        min_width=0.01,
                        max_width=0.10,
                        sample_fullpc=True,
-                       aug_scale=False):
+                       aug_scale=False,
+                       aug_theta=True):
     # get local data
     all_partial_pcs = None
     all_full_pcs = None
@@ -394,6 +396,35 @@ def process_local_data(data_list,
     total_labels = total_labels.to('cuda', torch.float32)
 
     # data augmentation
+    if aug_theta:
+        # random rotate
+        delta_thetas = torch.pi * torch.rand(len(gg_labels), device='cuda')
+        # rotate patches
+        s = torch.sin(delta_thetas)
+        c = torch.cos(delta_thetas)
+        rot_mat = torch.stack(
+            [torch.stack([c, -s], dim=1),
+             torch.stack([s, c], dim=1)], dim=1)
+        zeros = torch.zeros((rot_mat.shape[0], 2, 1), device='cuda')
+        aff_mat = torch.cat([rot_mat, zeros], 2)
+        grid = F.affine_grid(aff_mat,
+                             all_patches.permute(0, 3, 1, 2).shape,
+                             align_corners=False)
+        all_patches = F.grid_sample(all_patches.permute(0, 3, 1, 2),
+                                    grid,
+                                    align_corners=False,
+                                    mode='nearest').permute(0, 2, 3, 1)
+        # modify labels
+        delta_thetas = delta_thetas.cpu().numpy()
+        for i in range(len(gg_labels)):
+            if len(gg_labels[i]) == 0:
+                continue
+            # -pi / 2 ~ pi / 2, symmetry
+            thetas = gg_labels[i][:, 3] - delta_thetas[i]
+            theta_mask = np.logical_or(thetas > np.pi / 2, thetas < -np.pi / 2)
+            thetas[theta_mask] = (thetas[theta_mask] +
+                                  np.pi / 2) % np.pi - np.pi / 2
+            gg_labels[i][:, 3] = thetas
     if aug_scale:
         # not applied to total_labels, because only use its rotation
         scale = torch.rand(len(gg_labels), device='cuda')
