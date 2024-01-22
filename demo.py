@@ -305,7 +305,6 @@ def inference(view_points,
             # grid size in real = 2 * augmented_width
             # grid size in pixel = 2 * fx * augmented_width / center_depth
             local_patches[..., 3:] /= args.anchor_w / 1e3
-            local_patches[..., :3] /= 70.0 / 1e3
 
         # pp = local_patches.cpu().numpy()
         # print(pp.shape)
@@ -351,7 +350,6 @@ def inference(view_points,
                                                        offset,
                                                        valid_local_centers,
                                                        anchors,
-                                                       anchor_w=args.anchor_w,
                                                        alpha=args.alpha,
                                                        k=args.local_k)
 
@@ -364,9 +362,9 @@ def inference(view_points,
         # pred_gg = pred_6d_gg
 
         # nms
-        mask = (pred_gg.scores > 0.5)
-        pred_gg = pred_gg[mask]
-        pred_gg = pred_gg.nms()[:20]
+        # mask = (pred_gg.scores > 0.5)
+        # pred_gg = pred_gg[mask]
+        pred_gg = pred_gg.nms()
 
         # show grasp
         if vis_grasp:
@@ -404,9 +402,11 @@ if __name__ == '__main__':
                                ratio=args.ratio,
                                anchor_k=args.anchor_k)
     localnet = PatchMultiGraspNet(args.anchor_num**2,
+                                  mode='resnet',
                                   theta_k_cls=6,
                                   feat_dim=args.embed_dim,
-                                  anchor_w=args.anchor_w)
+                                  anchor_w=args.anchor_w,
+                                  use_info=True)
     x = torch.randn((48, 64, 64, 6), device='cuda')
     macs, params = clever_format(profile(localnet.cuda(), inputs=(x, )), '%.3f')
     logging.info(f'macs == {macs}  params == {params}')
@@ -469,18 +469,21 @@ if __name__ == '__main__':
                         x,
                         ori_rgb,
                         ori_depth,
+                        use_heatmap=True,
                         vis_heatmap=True,
                         vis_grasp=True)
 
     # time test
-    # start = time()
-    # T = 100
-    # for _ in range(T):
-    #     pred_gg = inference(view_points,
-    #                         rgbd,
-    #                         x,
-    #                         ori_depth,
-    #                         vis_heatmap=False,
-    #                         vis_grasp=False)
-    #     torch.cuda.synchronize()
-    # print('avg time ==', (time() - start) / T * 1e3, 'ms')
+    start = time()
+    T = 100
+    for _ in range(T):
+        pred_gg = inference(view_points,
+                            rgbd,
+                            x,
+                            ori_depth,
+                            ori_depth,
+                            use_heatmap=True,
+                            vis_heatmap=False,
+                            vis_grasp=False)
+        torch.cuda.synchronize()
+    print('avg time ==', (time() - start) / T * 1e3, 'ms')

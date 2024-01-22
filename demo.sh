@@ -1,10 +1,9 @@
 CUDA_VISIBLE_DEVICES=0 python demo.py \
---center-num 128 \
---norm-space \
+--center-num 48 \
 --adaptive-patch \
 --embed-dim 256 \
 --patch-size 64 \
---anchor-w 30 \
+--anchor-w 60 \
 --grid-size 12 \
 --all-points-num 25600 \
 --group-num 512 \
