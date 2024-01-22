@@ -19,11 +19,13 @@ from dataset.evaluation import (anchor_output_process, calculate_6d_match,
                                 calculate_coverage, collision_detect,
                                 sample_2d_centers, detect_6d_grasp_multi,
                                 get_thetas_widths)
+from dataset.grasp import GraspGroup as OurGraspGroup
 from dataset.grasp import RectGraspGroup
 from dataset.graspnet_dataset import GraspnetPointDataset, PartGraspDataset
 from dataset.pc_dataset_tools import (data_process, get_center_group_label,
                                       get_ori_grasp_label, process_local_data)
 from dataset.utils import shift_anchors
+from dataset.evaluation import get_rotation
 from models.anchornet import AnchorGraspNet
 from models.localgraspnet import LinearLNReLU, PatchMultiGraspNet, PointMultiGraspNet
 from models.gradient_reversal import GradientReversal
@@ -387,6 +389,24 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
                                                    args.patch_size, -1)
         # patch_centers = local_patches[..., 3:].mean(1, keepdim=True)
         local_patches[..., 3:] -= mask * patch_centers
+
+        # vis
+        # idx = 100
+        # gg_label = gg_labels[idx]
+        # print(len(gg_label))
+        # gg = OurGraspGroup(translations=gg_label[:, :3],
+        #                    rotations=get_rotation(gg_label[:, 3],
+        #                                           gg_label[:, 4],
+        #                                           gg_label[:, 5]),
+        #                    widths=gg_label[:, -1])
+        # print(gg_label)
+        # grasp_geo = gg.to_open3d_geometry_list()
+        # cloud = local_patches[idx, ..., 3:].view(-1, 3).cpu().numpy()
+        # rgb = local_patches[idx, ..., :3].view(-1, 3).cpu().numpy()
+        # vispc = o3d.geometry.PointCloud()
+        # vispc.points = o3d.utility.Vector3dVector(cloud)
+        # vispc.colors = o3d.utility.Vector3dVector(rgb)
+        # o3d.visualization.draw_geometries([vispc] + grasp_geo)
 
         # norm space
         if args.norm_space:
