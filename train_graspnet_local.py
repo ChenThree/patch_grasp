@@ -79,8 +79,10 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             gtpcs, _, _ = val_data.dataset.helper.to_scene_points(
                 rgb, gtdepth, include_rgb=False)
             # get xyz maps
-            xyzs = val_data.dataset.helper.to_xyz_maps(depth)
-            gtxyzs = val_data.dataset.helper.to_xyz_maps(gtdepth)
+            xyzs = val_data.dataset.helper.to_xyz_maps(
+                depth, vanilla=args.use_vanilla_coord)
+            gtxyzs = val_data.dataset.helper.to_xyz_maps(
+                gtdepth, vanilla=args.use_vanilla_coord)
             # seg local patches
             if args.use_fullpc:
                 rgbd = torch.cat([rgb.squeeze(), gtxyzs.squeeze()], 0)
@@ -375,7 +377,8 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
             local_zs = local_patches[..., 4:5]
         else:
             local_zs = local_patches[..., 3:4]
-        local_xys *= local_zs
+        if not args.use_vanilla_coord:
+            local_xys *= local_zs
         local_patches = torch.cat([local_rgbs, local_xys, local_zs], -1)
         # move to (0, 0, 0)
         mask = (local_zs > 0)

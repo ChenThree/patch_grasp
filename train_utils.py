@@ -91,6 +91,9 @@ def parse_args():
     parser.add_argument('--use-info',
                         action='store_true',
                         help='wheter use patch-pc to train')
+    parser.add_argument('--use-vanilla-coord',
+                        action='store_true',
+                        help='wheter use patch-pc to train')
     parser.add_argument('--use-grl',
                         action='store_true',
                         help='wheter use domain adaptation to train')

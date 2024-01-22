@@ -272,7 +272,7 @@ def process_local_data(data_list,
                        max_width=0.10,
                        sample_fullpc=True,
                        aug_scale=False,
-                       aug_theta=True):
+                       aug_theta=False):
     # get local data
     all_partial_pcs = None
     all_full_pcs = None
@@ -407,24 +407,35 @@ def process_local_data(data_list,
              torch.stack([s, c], dim=1)], dim=1)
         zeros = torch.zeros((rot_mat.shape[0], 2, 1), device='cuda')
         aff_mat = torch.cat([rot_mat, zeros], 2)
-        grid = F.affine_grid(aff_mat,
-                             all_patches.permute(0, 3, 1, 2).shape,
-                             align_corners=False)
-        all_patches = F.grid_sample(all_patches.permute(0, 3, 1, 2),
-                                    grid,
-                                    align_corners=False,
-                                    mode='nearest').permute(0, 2, 3, 1)
+        # not rotate xy meshgrid
+        patch_rgbds = all_patches[..., :5].permute(0, 3, 1, 2)
+        grid = F.affine_grid(aff_mat, patch_rgbds.shape, align_corners=False)
+        all_patches[..., :5] = F.grid_sample(patch_rgbds,
+                                             grid,
+                                             align_corners=False,
+                                             mode='nearest').permute(
+                                                 0, 2, 3, 1)
         # modify labels
         delta_thetas = delta_thetas.cpu().numpy()
+        rot_mat = rot_mat.cpu().numpy().squeeze()
         for i in range(len(gg_labels)):
             if len(gg_labels[i]) == 0:
                 continue
+            # inplane rotation
             # -pi / 2 ~ pi / 2, symmetry
             thetas = gg_labels[i][:, 3] - delta_thetas[i]
             theta_mask = np.logical_or(thetas > np.pi / 2, thetas < -np.pi / 2)
             thetas[theta_mask] = (thetas[theta_mask] +
                                   np.pi / 2) % np.pi - np.pi / 2
+            gammas = gg_labels[i][:, 4]
+            betas = gg_labels[i][:, 5]
+            gammas[theta_mask] *= -1
+            betas[theta_mask] *= -1
             gg_labels[i][:, 3] = thetas
+            gg_labels[i][:, 4] = gammas
+            gg_labels[i][:, 5] = betas
+            # offset
+            gg_labels[i][:, :2] = gg_labels[i][:, :2] @ rot_mat[i].T
     if aug_scale:
         # not applied to total_labels, because only use its rotation
         scale = torch.rand(len(gg_labels), device='cuda')
