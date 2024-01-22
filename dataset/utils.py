@@ -296,14 +296,17 @@ class PointCloudHelper:
             return points, points_all, idxs, masks
         return points, idxs, masks
 
-    def to_xyz_maps(self, depths):
+    def to_xyz_maps(self, depths, vanilla=False):
         # downsample
         downsample_depths = F.interpolate(depths[:, None],
                                           size=self.output_shape,
-                                          mode='nearest').squeeze(1).cuda()
+                                          mode='nearest').squeeze(1)
         # convert xyzs
         cur_zs = downsample_depths / 1000.0
-        cur_xs = self.points_x_downscale.cuda() * cur_zs
-        cur_ys = self.points_y_downscale.cuda() * cur_zs
+        cur_xs = self.points_x_downscale.cuda()[None]
+        cur_ys = self.points_y_downscale.cuda()[None]
+        if not vanilla:
+            cur_xs *= cur_zs
+            cur_ys *= cur_zs
         xyzs = torch.stack([cur_xs, cur_ys, cur_zs], axis=1)
         return xyzs
