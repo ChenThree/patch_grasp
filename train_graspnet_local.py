@@ -184,7 +184,10 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             if args.norm_space:
                 # grid size in real = 2 * augmented_width
                 # grid size in pixel = 2 * fx * augmented_width / center_depth
-                local_patches[..., 3:] /= args.anchor_w / 1e3
+                if args.use_vanilla_coord:
+                    local_patches[..., 3] /= args.anchor_w / 1e3
+                else:
+                    local_patches[..., 3:] /= args.anchor_w / 1e3
 
             # get gamma and beta classification result
             if args.patch_only:
@@ -412,7 +415,10 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
         if args.norm_space:
             # grid size in real = 2 * augmented_width
             # grid size in pixel = 2 * fx * augmented_width / center_depth
-            local_patches[..., 3:] /= args.anchor_w / 1e3
+            if args.use_vanilla_coord:
+                local_patches[..., 3] /= args.anchor_w / 1e3
+            else:
+                local_patches[..., 3:] /= args.anchor_w / 1e3
 
         # network
         if args.patch_only:
