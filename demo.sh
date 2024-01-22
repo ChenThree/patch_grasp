@@ -1,0 +1,22 @@
+CUDA_VISIBLE_DEVICES=0 python demo.py \
+--center-num 128 \
+--norm-space \
+--adaptive-patch \
+--embed-dim 256 \
+--patch-size 64 \
+--anchor-w 30 \
+--grid-size 12 \
+--all-points-num 25600 \
+--group-num 512 \
+--local-k 10 \
+--ratio 8 \
+--anchor-num 7 \
+--anchor-k 6 \
+--anchor-z 20 \
+--input-h 360 \
+--input-w 640 \
+--local-thres 0.01 \
+--heatmap-thres 0.01 \
+--checkpoint 'logs/240114_231839_graspnet_adapt_resnet_logw_randsize_realsense/epoch_11_acc_0.946_cover_0.816' \
+--rgb-path './images/demo_rgb1.png' \
+--depth-path './images/demo_depth1.png'
