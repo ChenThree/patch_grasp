@@ -272,7 +272,7 @@ def process_local_data(data_list,
                        max_width=0.10,
                        sample_fullpc=True,
                        aug_scale=False,
-                       aug_theta=True):
+                       aug_theta=False):
     # get local data
     all_partial_pcs = None
     all_full_pcs = None
@@ -398,9 +398,9 @@ def process_local_data(data_list,
     # data augmentation
     if aug_theta:
         # random rotate
-        # delta_thetas = torch.pi * torch.rand(len(gg_labels), device='cuda')
-        delta_thetas = torch.pi * torch.full(
-            (len(gg_labels), ), 0.25, device='cuda')
+        delta_thetas = torch.pi * torch.rand(len(gg_labels), device='cuda')
+        # delta_thetas = torch.pi * torch.full(
+        #     (len(gg_labels), ), 0.25, device='cuda')
         # rotate patches
         s = torch.sin(delta_thetas)
         c = torch.cos(delta_thetas)
