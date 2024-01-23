@@ -86,6 +86,9 @@ parser.add_argument('--use-patchpc', action='store_true')
 parser.add_argument('--use-info',
                     action='store_true',
                     help='wheter use patch-pc to train')
+parser.add_argument('--use-vanilla-coord',
+                    action='store_true',
+                    help='wheter use vanilla xy grid to train')
 parser.add_argument('--anchor-w', type=float, default=100.0)
 parser.add_argument('--anchor-num', type=int)
 
@@ -154,8 +157,7 @@ def get_group_pc(pc: torch.Tensor,
                  group_num,
                  random_grasp_widths=None,
                  min_points=32,
-                 is_training=True,
-                 mode='fps'):
+                 is_training=True):
     batch_size, feature_len = pc.shape[0], pc.shape[2]
     pc_group = torch.zeros((0, group_num, feature_len),
                            dtype=torch.float32,
@@ -168,87 +170,83 @@ def get_group_pc(pc: torch.Tensor,
     valid_local_centers = []
     valid_center_masks = []
     # get the points around one scored center
-    if mode == 'fps':
-        for i in range(batch_size):  # batch_size=1 for generating local data
-            # deal with empty input
-            if len(local_centers[i]) == 0:
-                # no need to append pc_group
-                valid_local_centers.append(local_centers[i])
-                valid_center_masks.append(
-                    torch.ones((0, ), dtype=torch.bool, device='cuda'))
-                continue
-            # cal distance and get masks (for all centers)
-            dis = square_distance(local_centers[i], pc[i])
-            # using grasp width for ball segment
-            grasp_widths_tensor = torch.from_numpy(grasp_widths[i]).to(
-                device='cuda', dtype=torch.float32)[..., None]
-            # add noise when trainning
-            width_scale = 1
-            if is_training:
-                # 0.8 ~ 1.2
-                width_scale = 0.8 + 0.4 * torch.rand(
-                    (len(grasp_widths_tensor), 1), device='cuda')
-            masks = (dis < (grasp_widths_tensor * width_scale)**2)
-            # select valid center from all center
-            center_cnt = len(local_centers[i])
-            valid_mask = torch.ones((center_cnt, ),
-                                    dtype=torch.bool,
-                                    device='cuda')
-            # concat pc first
-            max_pc_cnt = max(group_num, masks.sum(1).max())
-            partial_pcs = torch.zeros((center_cnt, max_pc_cnt, feature_len),
-                                      device='cuda')
-            lengths = torch.zeros((center_cnt, ), device='cuda')
-            for j in range(center_cnt):
-                # seg points
-                partial_points = pc[i, masks[j]]
-                point_cnt = partial_points.shape[0]
-                if point_cnt < group_num:
-                    if point_cnt >= min_points:
-                        if point_cnt == 0:
-                            partial_points = torch.zeros(
-                                (group_num, feature_len))
-                            point_cnt = group_num
-                        else:
-                            idxs = torch.randint(point_cnt, (group_num, ),
-                                                 device='cuda')
-                            # idxs = np.random.choice(point_cnt, group_num, replace=True)
-                            partial_points = partial_points[idxs]
-                            point_cnt = group_num
+    for i in range(batch_size):  # batch_size=1 for generating local data
+        # deal with empty input
+        if len(local_centers[i]) == 0:
+            # no need to append pc_group
+            valid_local_centers.append(local_centers[i])
+            valid_center_masks.append(
+                torch.ones((0, ), dtype=torch.bool, device='cuda'))
+            continue
+        # cal distance and get masks (for all centers)
+        dis = square_distance(local_centers[i], pc[i])
+        # using grasp width for ball segment
+        grasp_widths_tensor = torch.from_numpy(grasp_widths[i]).to(
+            device='cuda', dtype=torch.float32)[..., None]
+        # add noise when trainning
+        width_scale = 1
+        if is_training:
+            # 0.8 ~ 1.2
+            width_scale = 0.8 + 0.4 * torch.rand(
+                (len(grasp_widths_tensor), 1), device='cuda')
+        masks = (dis < (grasp_widths_tensor * width_scale)**2)
+        # select valid center from all center
+        center_cnt = len(local_centers[i])
+        valid_mask = torch.ones((center_cnt, ), dtype=torch.bool, device='cuda')
+        # concat pc first
+        max_pc_cnt = max(group_num, masks.sum(1).max())
+        partial_pcs = torch.zeros((center_cnt, max_pc_cnt, feature_len),
+                                  device='cuda')
+        lengths = torch.zeros((center_cnt, ), device='cuda')
+        for j in range(center_cnt):
+            # seg points
+            partial_points = pc[i, masks[j]]
+            point_cnt = partial_points.shape[0]
+            if point_cnt < group_num:
+                if point_cnt >= min_points:
+                    if point_cnt == 0:
+                        partial_points = torch.zeros((group_num, feature_len))
+                        point_cnt = group_num
                     else:
-                        valid_mask[j] = False
-                        lengths[j] = group_num
-                        continue
-                partial_pcs[j, :point_cnt] = partial_points
-                lengths[j] = point_cnt
-            # add a little noise to avoid repeated points
-            partial_pcs[..., :3] += torch.randn(partial_pcs.shape[:-1] + (3, ),
-                                                device='cuda') * 5e-4
-            # get ori pc group
-            partial_pcs_ori = partial_pcs[valid_mask]
-            partial_pcs_ori[..., :3] = partial_pcs_ori[
-                ..., :3] - local_centers[i][valid_mask][:, None]
-            pc_group_ori.append(partial_pcs_ori)
+                        idxs = torch.randint(point_cnt, (group_num, ),
+                                             device='cuda')
+                        # idxs = np.random.choice(point_cnt, group_num, replace=True)
+                        partial_points = partial_points[idxs]
+                        point_cnt = group_num
+                else:
+                    valid_mask[j] = False
+                    lengths[j] = group_num
+                    continue
+            partial_pcs[j, :point_cnt] = partial_points
+            lengths[j] = point_cnt
+        # add a little noise to avoid repeated points
+        partial_pcs[..., :3] += torch.randn(partial_pcs.shape[:-1] + (3, ),
+                                            device='cuda') * 5e-4
+        # get ori pc group
+        partial_pcs_ori = partial_pcs[valid_mask]
+        partial_pcs_ori[..., :3] = partial_pcs_ori[
+            ..., :3] - local_centers[i][valid_mask][:, None]
+        pc_group_ori.append(partial_pcs_ori)
 
-            # doing fps
-            _, idxs = sample_farthest_points(partial_pcs[..., :3],
-                                             lengths=lengths,
-                                             K=group_num,
-                                             random_start_point=True)
-            # mv center of pc to (0, 0, 0), stack to pc_group
-            temp_idxs = idxs[..., None].repeat(1, 1, feature_len)
-            cur_pc = torch.gather(partial_pcs, 1, temp_idxs)
-            cur_pc = cur_pc[valid_mask]
-            cur_pc[..., :3] = cur_pc[
-                ..., :3] - local_centers[i][valid_mask][:, None]
-            pc_group = torch.concat([pc_group, cur_pc], 0)
-            # stack pc and get valid center list
-            valid_local_centers.append(local_centers[i][valid_mask])
-            valid_center_masks.append(valid_mask)
+        # doing fps
+        _, idxs = sample_farthest_points(partial_pcs[..., :3],
+                                         lengths=lengths,
+                                         K=group_num,
+                                         random_start_point=True)
+        # mv center of pc to (0, 0, 0), stack to pc_group
+        temp_idxs = idxs[..., None].repeat(1, 1, feature_len)
+        cur_pc = torch.gather(partial_pcs, 1, temp_idxs)
+        cur_pc = cur_pc[valid_mask]
+        cur_pc[..., :3] = cur_pc[..., :3] - local_centers[i][valid_mask][:,
+                                                                         None]
+        pc_group = torch.concat([pc_group, cur_pc], 0)
+        # stack pc and get valid center list
+        valid_local_centers.append(local_centers[i][valid_mask])
+        valid_center_masks.append(valid_mask)
 
-            lengths = lengths[valid_mask]
+        lengths = lengths[valid_mask]
 
-        return pc_group, valid_local_centers, valid_center_masks, pc_group_ori, lengths
+    return pc_group, valid_local_centers, valid_center_masks, pc_group_ori, lengths
 
 
 def inference():
@@ -356,8 +354,10 @@ def inference():
             gtpcs, masks, idxs = test_data.dataset.helper.to_scene_points(
                 rgb, gtdepth, include_rgb=False)
             # get xyz maps
-            xyzs = test_data.dataset.helper.to_xyz_maps(depth)
-            gtxyzs = test_data.dataset.helper.to_xyz_maps(gtdepth)
+            xyzs = test_data.dataset.helper.to_xyz_maps(
+                depth, vanilla=args.use_vanilla_coord)
+            gtxyzs = test_data.dataset.helper.to_xyz_maps(
+                gtdepth, vanilla=args.use_vanilla_coord)
             if args.use_fullpc:
                 rgbd = torch.cat([rgb.squeeze(), gtxyzs.squeeze()], 0)
             else:
@@ -512,7 +512,10 @@ def inference():
                 if args.norm_space and local_patches is not None:
                     # grid size in real = 2 * augmented_width
                     # grid size in pixel = 2 * fx * augmented_width / center_depth
-                    local_patches[..., 3:] /= args.anchor_w / 1e3
+                    if args.use_vanilla_coord:
+                        local_patches[..., 3] /= args.anchor_w / 1e3
+                    else:
+                        local_patches[..., 3:] /= args.anchor_w / 1e3
 
                 # get data time
                 if batch_idx > 0:
@@ -572,10 +575,6 @@ def inference():
                     pred_grasp = pred_grasp[valid_mask]
                 else:
                     pred_gg = pred_6d_gg
-
-                # filter grasp
-                # camera_pose = test_data.dataset.get_camera_pose(batch_idx - 1)
-                # pred_gg = grasp_filter(camera_pose, pred_gg)
 
                 # get collision detect
                 if batch_idx > 0:
