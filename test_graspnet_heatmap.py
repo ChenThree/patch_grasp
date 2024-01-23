@@ -515,16 +515,17 @@ def inference():
                     start = time()
 
                 # Dump results for evaluation
-                # gg = GraspNetGraspGroup()
-                for pred_g in pred_gg:
-                    g = GraspNetGrasp(pred_g.score, pred_g.width,
-                                      pred_g.height, pred_g.depth,
-                                      pred_g.rotation.reshape(9, ),
-                                      pred_g.translation, -1)
-                    gg.add(g)
+                gg = GraspNetGraspGroup(np.zeros((len(pred_gg), 17)))
+                gg.scores = pred_gg.scores
+                gg.widths = pred_gg.widths
+                gg.heights = pred_gg.heights
+                gg.depths = pred_gg.depths
+                gg.rotation_matrices = pred_gg.rotations
+                gg.translations = pred_gg.translations
+                gg.object_ids = np.full((len(pred_gg), ), -1)
 
-            gg = gg.nms(0.03, 30 / 180 * np.pi)
-            gg = gg.sort_by_score()
+            # gg = gg.nms(0.03, 30 / 180 * np.pi)
+            # gg = gg.sort_by_score()
 
             if batch_idx > 0:
                 torch.cuda.synchronize()
