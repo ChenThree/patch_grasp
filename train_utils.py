@@ -93,7 +93,7 @@ def parse_args():
                         help='wheter use patch-pc to train')
     parser.add_argument('--use-vanilla-coord',
                         action='store_true',
-                        help='wheter use patch-pc to train')
+                        help='wheter use vanilla xy grid to train')
     parser.add_argument('--use-grl',
                         action='store_true',
                         help='wheter use domain adaptation to train')
