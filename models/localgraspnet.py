@@ -11,6 +11,8 @@ import torch.nn.functional as F
 import torchsparse
 from pytorch3d.ops import knn_points
 from torchsparse.utils.quantize import sparse_quantize
+import e2cnn.nn as enn
+from e2cnn import gspaces
 
 from .convnext import ConvNeXt
 from .dcn import InternImage
@@ -22,7 +24,7 @@ from .pointnet import PointNetfeat
 from .pos_encode import PosE_Initial
 from .repsurf import RepSurf
 from .resnet import BasicBlock, BottleNeck, HGGDResNet, RepSurfResNet, ResNet, CoordResNet
-from .e2cnn_resnet import EquiResNet, EquiResBlock
+from .e2cnn_resnet import EquiResNet, EquiResBlock, EquiCoordResNet, equi_conv2d
 from .TVconv import MobileNetV2
 from .gradient_reversal import GradientReversal
 
@@ -276,7 +278,10 @@ class PatchMultiGraspNet(nn.Module):
                 'Standalone xyz_encode is not needed when use repsurfresnet!')
         # feature extractor
         logging.info(f'Using {mode}-{model_type}')
-        if mode in ['resnet', 'coordresnet', 'repsurfresnet', 'e2cnnresnet']:
+        if mode in [
+                'resnet', 'coordresnet', 'repsurfresnet', 'e2cnnresnet',
+                'e2cnncoordresnet'
+        ]:
             num_planes = [feat_dim // 2**(3 - i) for i in range(4)]
             blocks_dict = {
                 'tiny': BasicBlock,
@@ -309,10 +314,19 @@ class PatchMultiGraspNet(nn.Module):
                                             num_planes=num_planes,
                                             num_blocks=num_blocks)
             elif mode == 'e2cnnresnet':
+                N = 8
                 self.backbone = EquiResNet(EquiResBlock,
                                            in_dim=self.patch_dim,
                                            num_planes=num_planes,
-                                           num_blocks=num_blocks)
+                                           num_blocks=num_blocks,
+                                           N=N)
+            elif mode == 'e2cnncoordresnet':
+                N = 8
+                self.backbone = EquiCoordResNet(EquiResBlock,
+                                                in_dim=self.patch_dim,
+                                                num_planes=num_planes,
+                                                num_blocks=num_blocks,
+                                                N=N)
             else:
                 self.backbone = ResNet(blocks_dict[model_type],
                                        in_dim=self.patch_dim,
@@ -399,7 +413,6 @@ class PatchMultiGraspNet(nn.Module):
             self.pool_layer = nn.Conv2d(feat_dim, feat_dim, 4, 1, 0)
 
         info_dim, neck_dim = 2, 256
-
         # gradient reveral layer
         if use_grl:
             self.domain_cls = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
@@ -407,15 +420,44 @@ class PatchMultiGraspNet(nn.Module):
                                             nn.Linear(neck_dim, 100))
 
         # heads
+        if mode == 'e2cnncoordresnet':
+            r2_act = gspaces.Rot2dOnR2(N=N)
+            self.theta_cls = nn.Sequential(
+                equi_conv2d(feat_dim // N,
+                            neck_dim,
+                            kernel_size=3,
+                            stride=1,
+                            last=True),
+                enn.R2Conv(enn.FieldType(r2_act,
+                                         neck_dim * [r2_act.trivial_repr]),
+                           enn.FieldType(r2_act,
+                                         theta_k_cls * [r2_act.trivial_repr]),
+                           kernel_size=4,
+                           padding=0))
+            self.theta_offset = nn.Sequential(
+                equi_conv2d(feat_dim // N,
+                            neck_dim,
+                            kernel_size=3,
+                            stride=1,
+                            last=True),
+                enn.R2Conv(enn.FieldType(r2_act,
+                                         neck_dim * [r2_act.trivial_repr]),
+                           enn.FieldType(r2_act,
+                                         theta_k_cls * [r2_act.trivial_repr]),
+                           kernel_size=4,
+                           padding=0))
+        else:
+            self.theta_cls = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
+                                           nn.Dropout(dropout_p),
+                                           nn.Linear(neck_dim, theta_k_cls))
+            self.theta_offset = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
+                                              nn.Dropout(dropout_p),
+                                              nn.Linear(neck_dim, theta_k_cls))
+
         self.width_reg = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
                                        nn.Dropout(dropout_p),
                                        nn.Linear(neck_dim, theta_k_cls))
-        self.theta_cls = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
-                                       nn.Dropout(dropout_p),
-                                       nn.Linear(neck_dim, theta_k_cls))
-        self.theta_offset = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
-                                          nn.Dropout(dropout_p),
-                                          nn.Linear(neck_dim, theta_k_cls))
+
         if self.use_info:
             self.info_layer = LinearLNReLU(info_dim, 32)
             self.feat_layer = ResMLP(feat_dim + 32, feat_dim)
@@ -459,13 +501,33 @@ class PatchMultiGraspNet(nn.Module):
             patches = patches[:, index]
 
         features = self.backbone(patches)
+        if isinstance(features, tuple):
+            # e2cnncoordresnet
+            equi_f, f = features
+            equi_f, f = equi_f[-1], f[-1]
+            # get theta, theta_offset from equivariant features
+            theta_cls = self.theta_cls(equi_f).tensor.squeeze()
+            theta_offset = self.theta_offset(equi_f).tensor.squeeze()
+            # pooling features
+            f = self.pool_layer(f).flatten(1)
+            # get others from normal features
+            width_reg = self.width_reg(f)
+            # get anchors, offset and z_offset
+            if self.use_info:
+                info = get_grasp_infos(theta_cls, theta_offset, width_reg)
+                info = self.info_layer(info)
+                f = self.feat_layer(f, torch.cat([f, info], 1))
+            pred = self.anchor_cls(f)
+            offset = self.offset_reg(f).view(-1, self.k_cls, 3)
+
+            return features, pred, offset, theta_cls, theta_offset, width_reg
+
         if isinstance(features, list):
             f = features[-1]
         else:
             f = features
         # pooling features
         f = self.pool_layer(f).flatten(1)
-
         # grl domain classifier
         if self.use_grl:
             domain_cls = self.domain_cls(f)
