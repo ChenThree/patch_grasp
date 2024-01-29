@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from time import time
 
 
 class _ConvBlock(nn.Sequential):
@@ -231,6 +232,7 @@ class MobileNetV2(nn.Module):
     def __init__(self,
                  in_dim=3,
                  feat_dim=512,
+                 width_mul=1.0,
                  block=InvertedResidual,
                  dedifferential=True,
                  **kwargs):
@@ -245,8 +247,7 @@ class MobileNetV2(nn.Module):
         """
         super(MobileNetV2, self).__init__()
         self.dedifferential = dedifferential
-        self.feat_dim = feat_dim
-        input_channel = feat_dim // 16
+        input_channel = 32
 
         inverted_residual_setting = [
             # t, c, n, s, h_w
@@ -287,15 +288,15 @@ class MobileNetV2(nn.Module):
         for t, c, n, s, h_w in inverted_residual_setting:
             for i in range(n):
                 stride = s if i == 0 else 1
-
+                output_channel = int(c * width_mul)
                 self.features.append(
                     block(input_channel,
-                          c,
+                          output_channel,
                           stride,
                           h_w,
                           expand_ratio=t,
                           **kwargs))
-                input_channel = c
+                input_channel = output_channel
 
         # building last several layers
         self.features.append(ConvBNReLU(input_channel, feat_dim, kernel_size=1))
@@ -315,9 +316,15 @@ if __name__ == '__main__':
     torch.backends.cudnn.benchmark = False
     from thop import clever_format, profile
 
-    # net = MobileNetV2(in_dim=6, feat_dim=256, block=TVConvInvertedResidual)
-    # net = model_transform_for_test(net)
-    net = MobileNetV2(in_dim=6, feat_dim=256, block=InvertedResidual)
+    net = MobileNetV2(in_dim=6,
+                      width_mul=1.0,
+                      feat_dim=256,
+                      block=TVConvInvertedResidual)
+    net = model_transform_for_test(net)
+    # net = MobileNetV2(in_dim=6,
+    #                   width_mul=1.0,
+    #                   feat_dim=256,
+    #                   block=InvertedResidual)
     net = net.cuda()
     net.eval()
 
@@ -326,13 +333,13 @@ if __name__ == '__main__':
     macs, params = clever_format(profile(net, inputs=(x, )), '%.3f')
     print('macs ==', macs, 'params ==', params)
 
-    # from time import time
-    # torch.cuda.synchronize()
-    # start = time()
-    # T = 200
-    # with torch.no_grad():
-    #     for _ in range(T):
-    #         x = torch.randn((48, 6, 64, 64), device='cuda')
-    #         feat = net(x)
-    #         torch.cuda.synchronize()
-    # print((time() - start) * 1e3 / T)
+    from time import time
+    torch.cuda.synchronize()
+    start = time()
+    T = 10
+    with torch.no_grad():
+        for _ in range(T):
+            x = torch.randn((48, 6, 64, 64), device='cuda')
+            feat = net(x)
+            torch.cuda.synchronize()
+    print((time() - start) * 1e3 / T)

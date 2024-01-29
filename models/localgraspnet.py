@@ -322,11 +322,13 @@ class PatchMultiGraspNet(nn.Module):
                                            N=N)
             elif mode == 'e2cnncoordresnet':
                 N = 8
+                channel_mul = 2
                 self.backbone = EquiCoordResNet(EquiResBlock,
                                                 in_dim=self.patch_dim,
                                                 num_planes=num_planes,
                                                 num_blocks=num_blocks,
-                                                N=N)
+                                                N=N,
+                                                channel_mul=channel_mul)
             else:
                 self.backbone = ResNet(blocks_dict[model_type],
                                        in_dim=self.patch_dim,
@@ -423,7 +425,7 @@ class PatchMultiGraspNet(nn.Module):
         if mode == 'e2cnncoordresnet':
             r2_act = gspaces.Rot2dOnR2(N=N)
             self.theta_cls = nn.Sequential(
-                equi_conv2d(feat_dim // N,
+                equi_conv2d(feat_dim * channel_mul // N,
                             neck_dim,
                             kernel_size=3,
                             stride=1,
@@ -435,7 +437,7 @@ class PatchMultiGraspNet(nn.Module):
                            kernel_size=4,
                            padding=0))
             self.theta_offset = nn.Sequential(
-                equi_conv2d(feat_dim // N,
+                equi_conv2d(feat_dim * channel_mul // N,
                             neck_dim,
                             kernel_size=3,
                             stride=1,
