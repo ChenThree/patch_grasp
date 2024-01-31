@@ -196,7 +196,7 @@ class PointMultiGraspNet(nn.Module):
         elif self.mode == 'minfcnn':
             # pre-process for sparse tensor
             feats = points.clone()
-            points = points[..., :3].clone()
+            points = points[..., 3:].clone()
             # move center to spatial_center then quant to voxel
             points += self.spatial_center
             # points = torch.clip(points + self.spatial_center, eps,
@@ -347,7 +347,7 @@ class PatchMultiGraspNet(nn.Module):
             if blocks_dict[model_type] is BottleNeck:
                 feat_dim *= 4
         elif mode == 'mobilenet':
-            width_dict = {'tiny': 0.5, 'small': 1.0, 'base': 2.0}
+            width_dict = {'tiny': 0.5, 'small': 0.8, 'base': 1.0}
             self.backbone = MobileNetV2(in_dim=self.patch_dim,
                                         feat_dim=feat_dim,
                                         width_mul=width_dict[model_type])
