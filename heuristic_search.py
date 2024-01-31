@@ -72,7 +72,7 @@ def get_center_fps(args,
         idxs = np.random.choice(len(cloud_table_mask),
                                 args.all_points_num,
                                 replace=False)
-    cloud_table_mask = cloud_table_mask[idxs]
+        cloud_table_mask = cloud_table_mask[idxs]
 
     # fps to get centers
     pc_choice, _ = sample_farthest_points(cloud_table_mask[None, :, :3],

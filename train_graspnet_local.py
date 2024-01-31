@@ -363,7 +363,7 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
     sum_theta_loss_d = {'reg_loss': 0, 'cls_loss': 0, 'width_loss': 0}
 
     # for anchor shift
-    cur_labels = torch.zeros((0, 9), dtype=torch.float32)
+    cur_labels = torch.zeros((0, 9), dtype=torch.float32, device='cuda')
 
     data_start = time()
     data_time = 0
@@ -453,13 +453,15 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
                 shift_start = time()
                 old_gammas = anchors['gamma'].clone()
                 old_betas = anchors['beta'].clone()
-                anchors = shift_anchors(cur_labels, anchors)
+                anchors = shift_anchors(cur_labels.cpu(), anchors)
                 # get shift error
                 error = (old_gammas - anchors['gamma']).abs().sum()
                 error += (old_betas - anchors['beta']).abs().sum()
                 print(f'shift error == {error:.5f}')
                 print(f'shift time == {time() - shift_start:.3f}')
-                cur_labels = torch.zeros((0, 9), dtype=torch.float32)
+                cur_labels = torch.zeros((0, 9),
+                                         dtype=torch.float32,
+                                         device='cuda')
                 # stop when stable
                 # if error < 1e-2:
                 #     shift_epoch = 0
@@ -677,7 +679,8 @@ def run():
                                       anchor_w=args.anchor_w,
                                       mode=args.mode)
 
-    localnet_params = sum(p.numel() for p in localnet.parameters())
+    localnet_params = sum(p.numel() for p in localnet.parameters()
+                          if p.requires_grad)
     logging.info(f'localnet paras == {localnet_params}')
 
     # load checkpoint and anchors
@@ -704,7 +707,7 @@ def run():
 
     # set optimizer
     optimizer = get_optimizer(args, localnet.parameters())
-    scheduler = optim.lr_scheduler.StepLR(optimizer, 5, 0.1)
+    scheduler = optim.lr_scheduler.StepLR(optimizer, args.epochs // 2, 0.1)
     # scheduler = optim.lr_scheduler.CosineAnnealingLR(
     #     optimizer, args.epochs, eta_min=args.lr / 100, last_epoch=-1)
     # scheduler = optim.lr_scheduler.MultiStepLR(optimizer, [2, 8], 0.1)
