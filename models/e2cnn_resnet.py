@@ -261,6 +261,7 @@ class EquiCoordResNet(nn.Module):
                  in_dim,
                  num_planes,
                  num_blocks,
+                 channel_mul=2,
                  N=8,
                  dedifferential=True,
                  flip=False,
@@ -288,7 +289,7 @@ class EquiCoordResNet(nn.Module):
         print('original channels:', num_planes)
         equi_num_planes = []
         for i in range(len(num_planes)):
-            equi_num_planes.append(num_planes[i] // N)
+            equi_num_planes.append(num_planes[i] * channel_mul // N)
         print('actual channels:', equi_num_planes)
         self.in_channels = num_planes[0]
         self.equi_in_channels = equi_num_planes[0]
