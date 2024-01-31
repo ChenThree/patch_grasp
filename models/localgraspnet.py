@@ -15,7 +15,7 @@ import e2cnn.nn as enn
 from e2cnn import gspaces
 
 from .convnext import ConvNeXt
-from .dcn import InternImage
+# from .dcn import InternImage
 from .minfcnn import MinkowskiFCNN
 from .mixer import MLPMixer, Permutator
 from .ml_decoder import GroupFC, MLDecoder
@@ -122,8 +122,13 @@ class PointMultiGraspNet(nn.Module):
                                      reducers=reducers)
             point_feat_dim = embed_dim * np.prod(dim_expansion)
         elif mode == 'minfcnn':
-            self.spatial_center = 0.12
-            self.voxel_size = 0.004  # (60, 60, 60)
+            norm_space = True
+            self.spatial_center = 0.15  # for easier rgb and depth fusion
+            self.voxel_size = 0.005  # (60, 60, 60)
+            if norm_space:
+                logging.info('Using normalized voxel_size for minfcnn!')
+                self.spatial_center = 0
+                self.voxel_size /= anchor_w / 1e3
             channels = (embed_dim, ) + tuple(
                 [embed_dim * 2**i for i in range(4)])
             point_feat_dim = 2 * channels[-1]  # embed_dim * 2**4
@@ -135,7 +140,7 @@ class PointMultiGraspNet(nn.Module):
                                          out_channel=point_feat_dim,
                                          channels=channels,
                                          D=3,
-                                         use_resblock=True,
+                                         use_resblock=False,
                                          z_pool=True)
             minfcnn_params = sum(p.numel() for p in self.minfcnn.parameters())
             logging.info(f'minfcnn paras == {minfcnn_params}')
@@ -191,6 +196,7 @@ class PointMultiGraspNet(nn.Module):
         elif self.mode == 'minfcnn':
             # pre-process for sparse tensor
             feats = points.clone()
+            points = points[..., :3].clone()
             # move center to spatial_center then quant to voxel
             points += self.spatial_center
             # points = torch.clip(points + self.spatial_center, eps,
@@ -198,9 +204,13 @@ class PointMultiGraspNet(nn.Module):
             points /= self.voxel_size
             points, feats = ME.utils.sparse_collate(list(points), list(feats))
             # point pruning
-            mask = (torch.abs(feats) < self.spatial_center).all(-1)
-            points, feats = ME.utils.sparse_quantize(points[mask].float(),
-                                                     feats[mask].float(),
+            # mask = (torch.abs(feats) < self.spatial_center).all(-1)
+            # points, feats = ME.utils.sparse_quantize(points[mask].float(),
+            #                                          feats[mask].float(),
+            #                                          return_index=False,
+            #                                          return_inverse=False)
+            points, feats = ME.utils.sparse_quantize(points.float(),
+                                                     feats.float(),
                                                      return_index=False,
                                                      return_inverse=False)
             mink_input = ME.TensorField(features=feats,
@@ -552,21 +562,36 @@ class PatchMultiGraspNet(nn.Module):
 
 
 if __name__ == '__main__':
+    torch.backends.cudnn.benchmark = False
     net = PointMultiGraspNet(k_cls=49,
-                             embed_dim=16,
+                             mode='minfcnn',
+                             embed_dim=512,
                              dim_expansion=[4, 4],
-                             pre_blocks=[1, 1],
-                             pos_blocks=[1, 1],
+                             pre_blocks=[2, 2],
+                             pos_blocks=[2, 2],
                              k_neighbors=[16, 16],
                              reducers=[4, 4])
+    # net = PatchMultiGraspNet(k_cls=49,
+    #                          feat_dim=256,
+    #                          anchor_w=60,
+    #                          dropout_p=0.2,
+    #                          mode='resnet',
+    #                          model_type='small',
+    #                          xyz_mode=None,
+    #                          use_info=True)
     net = net.cuda()
-    input_data = torch.randn((64, 512, 3), dtype=torch.float32, device='cuda')
+    net.eval()
+    input_data = torch.randn((48, 1024, 6), dtype=torch.float32, device='cuda')
+    # input_data = torch.randn((48, 64, 64, 6), dtype=torch.float32, device='cuda')
     net(input_data)
 
     T = 100
-    start = time()
+    total_time = 0
     with torch.no_grad():
         for i in range(T):
+            start = time()
             a = net(input_data)
             torch.cuda.synchronize()
-    print((time() - start) * 1e3 / T)
+            total_time += time() - start
+            torch.cuda.empty_cache()
+    print(total_time * 1e3 / T)
