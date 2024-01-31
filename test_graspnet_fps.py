@@ -275,7 +275,7 @@ def inference():
     test_data = DataLoader(test_dataset,
                            batch_size=1,
                            pin_memory=True,
-                           num_workers=4)
+                           num_workers=0)
 
     # stop rot and zoom for validation
     test_data.dataset.unaug()
@@ -328,7 +328,7 @@ def inference():
     logging.info('Using saved anchors')
     logging.info('-> loaded checkpoint %s ' % (args.checkpoint_path))
 
-    time_guidance, time_data, time_6d, time_colli, time_nms = 0, 0, 0, 0, 0
+    time_guidance, time_data, time_net, time_detect, time_colli, time_nms = 0, 0, 0, 0, 0, 0
     # random_width = np.array([0.08, 0.10, 0.12])
     # random_z_offset = np.array([-10, 0, 10])
     random_width = np.array([0.10])
@@ -476,14 +476,8 @@ def inference():
                                                   grid_idxs,
                                                   mode='nearest',
                                                   align_corners=False)
-                    # move to (0, 0, 0)
                     local_patches = local_patches.permute(0, 3, 2,
                                                           1).contiguous()
-                    mask = (local_patches[..., -1:] > 0)
-                    patch_centers = local_centers[:, None, None]
-                    patch_centers = patch_centers.expand(
-                        -1, args.patch_size, args.patch_size, -1)
-                    local_patches[..., 3:] -= mask * patch_centers
                 else:
                     local_patches = None
                     # seg point cloud
@@ -510,6 +504,12 @@ def inference():
 
                 # norm space
                 if args.norm_space and local_patches is not None:
+                    # move to (0, 0, 0)
+                    mask = (local_patches[..., -1:] > 0)
+                    patch_centers = local_centers[:, None, None]
+                    patch_centers = patch_centers.expand(
+                        -1, args.patch_size, args.patch_size, -1)
+                    local_patches[..., 3:] -= mask * patch_centers
                     # grid size in real = 2 * augmented_width
                     # grid size in pixel = 2 * fx * augmented_width / center_depth
                     if args.use_vanilla_coord:
@@ -535,6 +535,12 @@ def inference():
                         input_pcs = pc_group
                     _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
                         input_pcs, local_patches)
+
+                # get guidance time
+                if batch_idx > 0:
+                    torch.cuda.synchronize()
+                    time_net += time() - start
+                    start = time()
 
                 theta_cls = theta_cls.sigmoid().clip(
                     eps, 1 - eps).detach().cpu().numpy().squeeze()
@@ -563,7 +569,7 @@ def inference():
                 # get 6d time
                 if batch_idx > 0:
                     torch.cuda.synchronize()
-                    time_6d += time() - start
+                    time_detect += time() - start
                     start = time()
 
                 # collision detect
@@ -631,15 +637,16 @@ def inference():
     batch_idx -= 1
     time_guidance = time_guidance / batch_idx * 1000
     time_data = time_data / batch_idx * 1000
-    time_6d = time_6d / batch_idx * 1000
+    time_net = time_net / batch_idx * 1000
+    time_detect = time_detect / batch_idx * 1000
     time_colli = time_colli / batch_idx * 1000
     time_nms = time_nms / batch_idx * 1000
     logging.info('Time stats:')
     logging.info(
-        f'Total: {time_guidance + time_data + time_6d + time_colli + time_nms:.3f} ms'
+        f'Total: {time_guidance + time_data + time_net + time_colli + time_nms:.3f} ms'
     )
     logging.info(
-        f'guidance: {time_guidance:.3f} ms  data: {time_data:.3f} ms  6d: {time_6d:.3f} ms  colli: {time_colli:.3f} ms  nms: {time_nms:.3f} ms'
+        f'guidance: {time_guidance:.3f} ms  data: {time_data:.3f} ms  net: {time_net:.3f} ms  detect: {time_detect:.3f} ms  colli: {time_colli:.3f} ms  nms: {time_nms:.3f} ms'
     )
 
 
@@ -745,4 +752,4 @@ if __name__ == '__main__':
     logging.getLogger('').addHandler(console)
 
     inference()
-    evaluate(save_folder, multi_scale=args.multi_scale)
+    # evaluate(save_folder, multi_scale=args.multi_scale)

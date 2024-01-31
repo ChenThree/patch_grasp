@@ -330,17 +330,16 @@ def inference(view_points,
                                       grid_idxs,
                                       mode='nearest',
                                       align_corners=False)
-
-        # move to (0, 0, 0)
         local_patches = local_patches.permute(0, 3, 2, 1).contiguous()
-        mask = (local_patches[..., -1:] > 0)
-        patch_centers = valid_local_centers[0][:, None, None]
-        patch_centers = patch_centers.expand(-1, args.patch_size,
-                                             args.patch_size, -1)
-        local_patches[..., 3:] -= mask * patch_centers
 
         # norm space
         if args.norm_space and local_patches is not None:
+            # move to (0, 0, 0)
+            mask = (local_patches[..., -1:] > 0)
+            patch_centers = valid_local_centers[0][:, None, None]
+            patch_centers = patch_centers.expand(-1, args.patch_size,
+                                                 args.patch_size, -1)
+            local_patches[..., 3:] -= mask * patch_centers
             # grid size in real = 2 * augmented_width
             # grid size in pixel = 2 * fx * augmented_width / center_depth
             local_patches[..., 3:] /= args.anchor_w / 1e3

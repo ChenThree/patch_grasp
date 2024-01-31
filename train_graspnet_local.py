@@ -171,17 +171,17 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                                           grid_idxs,
                                           mode='nearest',
                                           align_corners=False)
-            # move to (0, 0, 0)
             local_patches = local_patches.permute(0, 3, 2, 1).contiguous()
-            mask = (local_patches[..., -1:] > 0)
-            patch_centers = valid_local_centers[0][:, None, None]
-            patch_centers = patch_centers.expand(-1, args.patch_size,
-                                                 args.patch_size, -1)
-            # patch_centers = local_patches[..., 3:].mean(1, keepdim=True)
-            local_patches[..., 3:] -= mask * patch_centers
 
             # norm space
             if args.norm_space:
+                # move to (0, 0, 0)
+                mask = (local_patches[..., -1:] > 0)
+                patch_centers = valid_local_centers[0][:, None, None]
+                patch_centers = patch_centers.expand(-1, args.patch_size,
+                                                     args.patch_size, -1)
+                # patch_centers = local_patches[..., 3:].mean(1, keepdim=True)
+                local_patches[..., 3:] -= mask * patch_centers
                 # grid size in real = 2 * augmented_width
                 # grid size in pixel = 2 * fx * augmented_width / center_depth
                 if args.use_vanilla_coord:
@@ -385,45 +385,45 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
         if not args.use_vanilla_coord:
             local_xys *= local_zs
         local_patches = torch.cat([local_rgbs, local_xys, local_zs], -1)
-        # move to (0, 0, 0)
-        mask = (local_zs > 0)
-        patch_centers = local_centers[:, None,
-                                      None].expand(-1, args.patch_size,
-                                                   args.patch_size, -1)
-        # patch_centers = local_patches[..., 3:].mean(1, keepdim=True)
-        local_patches[..., 3:] -= mask * patch_centers
 
         # vis
-        # for idx in range(len(local_patches)):
-        #     print(idx)
-        idx = 9
-        plt.subplot(221)
-        plt.imshow(local_patches[idx, ..., :3].cpu().numpy())
-        plt.subplot(222)
-        plt.imshow(local_patches[idx, ..., 3].cpu().numpy())
-        plt.subplot(223)
-        plt.imshow(local_patches[idx, ..., 4].cpu().numpy())
-        plt.subplot(224)
-        plt.imshow(local_patches[idx, ..., 5].cpu().numpy())
-        plt.show()
-        gg_label = gg_labels[idx]
-        print(len(gg_label))
-        gg = OurGraspGroup(translations=gg_label[:, :3],
-                           rotations=get_rotation(gg_label[:, 3],
-                                                  gg_label[:, 4], gg_label[:,
-                                                                           5]),
-                           widths=gg_label[:, -1])
-        print(gg_label)
-        grasp_geo = gg.to_open3d_geometry_list()
-        cloud = local_patches[idx, ..., 3:].view(-1, 3).cpu().numpy()
-        rgb = local_patches[idx, ..., :3].view(-1, 3).cpu().numpy()
-        vispc = o3d.geometry.PointCloud()
-        vispc.points = o3d.utility.Vector3dVector(cloud)
-        vispc.colors = o3d.utility.Vector3dVector(rgb)
-        o3d.visualization.draw_geometries([vispc])
+        for idx in range(len(local_patches)):
+            print(idx)
+            # idx = 9
+            plt.subplot(221)
+            plt.imshow(local_patches[idx, ..., :3].cpu().numpy())
+            plt.subplot(222)
+            plt.imshow(local_patches[idx, ..., 3].cpu().numpy())
+            plt.subplot(223)
+            plt.imshow(local_patches[idx, ..., 4].cpu().numpy())
+            plt.subplot(224)
+            plt.imshow(local_patches[idx, ..., 5].cpu().numpy())
+            plt.show()
+            cloud = local_patches[idx, ..., 3:].view(-1, 3).cpu().numpy()
+            rgb = local_patches[idx, ..., :3].view(-1, 3).cpu().numpy()
+            vispc = o3d.geometry.PointCloud()
+            vispc.points = o3d.utility.Vector3dVector(cloud)
+            vispc.colors = o3d.utility.Vector3dVector(rgb)
+            o3d.visualization.draw_geometries([vispc])
+        # gg_label = gg_labels[idx]
+        # print(len(gg_label))
+        # gg = OurGraspGroup(translations=gg_label[:, :3],
+        #                    rotations=get_rotation(gg_label[:, 3],
+        #                                           gg_label[:, 4], gg_label[:,
+        #                                                                    5]),
+        #                    widths=gg_label[:, -1])
+        # print(gg_label)
+        # grasp_geo = gg.to_open3d_geometry_list()
 
         # norm space
         if args.norm_space:
+            # move to (0, 0, 0)
+            mask = (local_zs > 0)
+            patch_centers = local_centers[:, None,
+                                          None].expand(-1, args.patch_size,
+                                                       args.patch_size, -1)
+            # patch_centers = local_patches[..., 3:].mean(1, keepdim=True)
+            local_patches[..., 3:] -= mask * patch_centers
             # grid size in real = 2 * augmented_width
             # grid size in pixel = 2 * fx * augmented_width / center_depth
             if args.use_vanilla_coord:
