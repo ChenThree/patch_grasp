@@ -203,3 +203,36 @@ class AnchorGraspNet(nn.Module):
         loc_map = self.hmap(x)
         return (loc_map, cls_mask, theta_offset, depth_offset,
                 width_offset), features.detach()
+
+
+if __name__ == '__main__':
+    torch.backends.cudnn.benchmark = False
+    from thop import clever_format, profile
+    net = AnchorGraspNet(mode='50',
+                         ratio=8,
+                         in_dim=4,
+                         anchor_k=6,
+                         mid_dim=32,
+                         dropout=0.0,
+                         feature_dim=128)
+    net = net.cuda()
+    net.eval()
+
+    x = torch.randn((1, 4, 640, 360), device='cuda')
+    print(net(x)[-1].shape)
+    macs, params = clever_format(profile(net, inputs=(x, )), '%.3f')
+    print('macs ==', macs, 'params ==', params)
+    net_params = sum(p.numel() for p in net.parameters())
+    print(f'net paras == {net_params}')
+
+    from time import time
+    torch.cuda.synchronize()
+    start = time()
+    T = 200
+    with torch.no_grad():
+        for _ in range(T):
+            torch.cuda.synchronize()
+            x = torch.rand((1, 4, 640, 360), device='cuda')
+            feat = net(x)
+            torch.cuda.synchronize()
+    print((time() - start) * 1e3 / T)

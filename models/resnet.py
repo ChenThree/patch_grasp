@@ -153,8 +153,8 @@ class ResNet(nn.Module):
         self.in_channels = num_planes[
             0] * 4 if block is BottleNeck else num_planes[0]
         self.conv_blocks = nn.ModuleList()
-        self.dedifferential = dedifferential
-        if dedifferential:
+        self.dedifferential = dedifferential and (in_dim > 3)
+        if self.dedifferential:
             self.embed_rgb = nn.Sequential(
                 nn.Conv2d(in_channels=3,
                           out_channels=self.in_channels // 2,
