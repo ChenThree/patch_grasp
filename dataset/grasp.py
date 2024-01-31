@@ -118,11 +118,11 @@ class Grasp():
         gripper.vertex_colors = o3d.utility.Vector3dVector(colors)
         return gripper
 
-    def to_open3d_geometry(self, color=None):
+    def to_open3d_geometry(self, color=None, scale=1.0):
         # default gripper setting
         finger_width = 0.004
-        tail_length = 0.04
-        depth_base = 0.02
+        tail_length = 0.04 * scale
+        depth_base = 0.02 * scale
         self.height = 0.002
 
         def create_mesh_box(width, height, depth):
@@ -392,12 +392,13 @@ class GraspGroup():
             gripper_list.append(self[i].to_our_gripper(color))
         return gripper_list
 
-    def to_open3d_geometry_list(self, color=None):
+    def to_open3d_geometry_list(self, color=None, scale=1.0):
         gripper_list = []
         for i in range(self.size):
             fixed_score = self.scores[i]
             color = [fixed_score, 0, 1 - fixed_score]
-            gripper_list.append(self[i].to_open3d_geometry(color=color))
+            gripper_list.append(self[i].to_open3d_geometry(color=color,
+                                                           scale=scale))
         return gripper_list
 
     def sort(self):
