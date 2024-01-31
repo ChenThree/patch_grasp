@@ -42,18 +42,56 @@ parser.add_argument('--anchor-z', type=float, default=20.0)
 parser.add_argument('--grid-size', type=int, default=12)
 
 # pc
-parser.add_argument('--anchor-num', type=int)
 parser.add_argument('--all-points-num', type=int)
 parser.add_argument('--center-num', type=int)
 parser.add_argument('--group-num', type=int)
 
 # patch
+parser.add_argument('--patch-only',
+                    action='store_true',
+                    help='wheter use only local patches to train')
+parser.add_argument('--patch-fusion',
+                    action='store_true',
+                    help='wheter use local patches fusion to train')
+parser.add_argument('--patch-size',
+                    type=int,
+                    default=64,
+                    help='local patch grid size')
+parser.add_argument('--adaptive-patch',
+                    action='store_true',
+                    help='whether to use adaptive local patch grid size')
+parser.add_argument('--norm-space',
+                    action='store_true',
+                    help='whether to use normalized space to get grasp width')
+parser.add_argument('--alpha',
+                    type=float,
+                    default=0.02,
+                    help='grasp center crop range')
+
+# net
+parser.add_argument('--mode',
+                    type=str,
+                    default='resnet',
+                    help='Network backbone mode')
+parser.add_argument('--model-type',
+                    type=str,
+                    default='small',
+                    help='Network backbone size')
+parser.add_argument('--xyz-mode',
+                    type=str,
+                    default=None,
+                    help='Network xyz infomation conat mode')
 parser.add_argument('--embed-dim', type=int)
-parser.add_argument('--anchor-w', type=float, default=70.0)
-parser.add_argument('--patch-size', type=int)
-parser.add_argument('--norm-space', action='store_true')
-parser.add_argument('--adaptive-patch', action='store_true')
-parser.add_argument('--alpha', type=float, default=0.02)
+parser.add_argument('--use-fullpc', action='store_true')
+parser.add_argument('--use-patchpc', action='store_true')
+parser.add_argument('--use-info',
+                    action='store_true',
+                    help='wheter use patch-pc to train')
+parser.add_argument('--use-vanilla-coord',
+                    action='store_true',
+                    help='wheter use vanilla xy grid to train')
+parser.add_argument('--anchor-w', type=float, default=100.0)
+parser.add_argument('--anchor-num', type=int)
 
 # grasp detection
 parser.add_argument('--heatmap-thres', type=float, default=0.01)
@@ -209,8 +247,9 @@ def inference(view_points,
             def on_EVENT_LBUTTONDOWN(event, x, y, flags, param):
                 if event == cv2.EVENT_LBUTTONDOWN:
                     xy = '%d,%d' % (x, y)
-                    for i in range(9):
-                        init_center.append([x + grid_x[i], y + grid_y[i]])
+                    init_center.append([x, y])
+                    # for i in range(9):
+                    #     init_center.append([x + grid_x[i], y + grid_y[i]])
                     cv2.circle(ori_rgb, (x, y), 7, (255, 0, 0), thickness=-1)
                     cv2.putText(ori_rgb,
                                 xy, (x, y),
@@ -275,7 +314,7 @@ def inference(view_points,
             radius *= 2 * fx / valid_local_centers[0][:, 2]  # in ori image
             # fit to different grippers
             if args.norm_space:
-                radius *= args.anchor_w / 70.0
+                radius *= args.anchor_w / 60.0
             grid_idxs = grid_idxs * radius[:, None, None,
                                            None]  # B, S, S, 2 * B, 1, 1, 1
         else:
@@ -306,22 +345,28 @@ def inference(view_points,
             # grid size in pixel = 2 * fx * augmented_width / center_depth
             local_patches[..., 3:] /= args.anchor_w / 1e3
 
-        # pp = local_patches.cpu().numpy()
-        # print(pp.shape)
-        # idx = 0
-        # plt.subplot(231)
-        # plt.imshow(rgbd.cpu().numpy().transpose(1, 2, 0)[..., :3])
-        # plt.subplot(232)
-        # plt.imshow(rgbd.cpu().numpy().transpose(1, 2, 0)[..., -1])
-        # plt.subplot(233)
-        # plt.imshow(pp[idx, ..., :3] * 70.0 / 1e3)
-        # plt.subplot(234)
-        # plt.imshow(pp[idx, ..., 3])
-        # plt.subplot(235)
-        # plt.imshow(pp[idx, ..., 4])
-        # plt.subplot(236)
-        # plt.imshow(pp[idx, ..., 5])
-        # plt.show()
+        pp = local_patches.cpu().numpy().transpose(0, 2, 1, 3)
+        print(pp.shape)
+        for idx in range(2):
+            plt.subplot(231)
+            plt.imshow(rgbd.cpu().numpy().transpose(2, 1, 0)[..., :3])
+            plt.subplot(232)
+            plt.imshow(rgbd.cpu().numpy().transpose(2, 1, 0)[..., -1])
+            plt.subplot(233)
+            plt.imshow(pp[idx, ..., :3])
+            plt.subplot(234)
+            plt.imshow(pp[idx, ..., 3])
+            plt.subplot(235)
+            plt.imshow(pp[idx, ..., 4])
+            plt.subplot(236)
+            plt.imshow(pp[idx, ..., 5])
+            plt.show()
+            cloud = local_patches[idx, ..., 3:].view(-1, 3).cpu().numpy()
+            rgb = local_patches[idx, ..., :3].view(-1, 3).cpu().numpy()
+            vispc = o3d.geometry.PointCloud()
+            vispc.points = o3d.utility.Vector3dVector(cloud)
+            vispc.colors = o3d.utility.Vector3dVector(rgb)
+            o3d.visualization.draw_geometries([vispc])
         # plt.savefig('local_patch.png', dpi=400)
         # from time import sleep
         # sleep(1)
@@ -350,7 +395,8 @@ def inference(view_points,
                                                        offset,
                                                        valid_local_centers,
                                                        anchors,
-                                                       alpha=args.alpha,
+                                                       alpha=args.alpha *
+                                                       args.anchor_w / 60.0,
                                                        k=args.local_k)
 
         # collision detect
@@ -362,20 +408,23 @@ def inference(view_points,
         # pred_gg = pred_6d_gg
 
         # nms
-        # mask = (pred_gg.scores > 0.5)
-        # pred_gg = pred_gg[mask]
+        mask = (pred_gg.scores > 0.6)
+        pred_gg = pred_gg[mask]
         pred_gg = pred_gg.nms()
+        pred_gg.scores = pred_gg.widths / 0.20
 
         # show grasp
         if vis_grasp:
             print('pred grasp num ==', len(pred_gg))
-            grasp_geo = pred_gg.to_open3d_geometry_list()
+            grasp_geo = pred_gg.to_open3d_geometry_list(scale=args.anchor_w /
+                                                        60)
             points = view_points[..., :3].cpu().numpy().squeeze()
             colors = view_points[..., 3:6].cpu().numpy().squeeze()
             vispc = o3d.geometry.PointCloud()
             vispc.points = o3d.utility.Vector3dVector(points)
             vispc.colors = o3d.utility.Vector3dVector(colors)
-            o3d.visualization.draw_geometries([vispc] + grasp_geo)
+            o3d.visualization.draw_geometries([vispc])
+            # o3d.visualization.draw_geometries([vispc] + grasp_geo)
         return pred_gg
 
 
@@ -402,11 +451,13 @@ if __name__ == '__main__':
                                ratio=args.ratio,
                                anchor_k=args.anchor_k)
     localnet = PatchMultiGraspNet(args.anchor_num**2,
-                                  mode='resnet',
                                   theta_k_cls=6,
                                   feat_dim=args.embed_dim,
                                   anchor_w=args.anchor_w,
-                                  use_info=True)
+                                  mode=args.mode,
+                                  model_type=args.model_type,
+                                  xyz_mode=args.xyz_mode,
+                                  use_info=args.use_info)
     x = torch.randn((48, 64, 64, 6), device='cuda')
     macs, params = clever_format(profile(localnet.cuda(), inputs=(x, )), '%.3f')
     logging.info(f'macs == {macs}  params == {params}')
@@ -469,21 +520,21 @@ if __name__ == '__main__':
                         x,
                         ori_rgb,
                         ori_depth,
-                        use_heatmap=True,
+                        use_heatmap=False,
                         vis_heatmap=True,
                         vis_grasp=True)
 
     # time test
-    start = time()
-    T = 100
-    for _ in range(T):
-        pred_gg = inference(view_points,
-                            rgbd,
-                            x,
-                            ori_depth,
-                            ori_depth,
-                            use_heatmap=True,
-                            vis_heatmap=False,
-                            vis_grasp=False)
-        torch.cuda.synchronize()
-    print('avg time ==', (time() - start) / T * 1e3, 'ms')
+    # start = time()
+    # T = 100
+    # for _ in range(T):
+    #     pred_gg = inference(view_points,
+    #                         rgbd,
+    #                         x,
+    #                         ori_depth,
+    #                         ori_depth,
+    #                         use_heatmap=True,
+    #                         vis_heatmap=False,
+    #                         vis_grasp=False)
+    #     torch.cuda.synchronize()
+    # print('avg time ==', (time() - start) / T * 1e3, 'ms')
