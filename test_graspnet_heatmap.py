@@ -6,7 +6,10 @@ from time import time
 import numpy as np
 import torch
 import torch.nn.functional as F
+from torchvision.transforms.functional import gaussian_blur
 from torch.utils.data import DataLoader
+
+import open3d as o3d
 from tqdm import tqdm
 from thop import clever_format, profile
 
@@ -18,6 +21,7 @@ from dataset.evaluation import (anchor_output_process, collision_detect,
                                 sample_2d_centers, detect_6d_grasp_multi,
                                 get_thetas_widths)
 from dataset.grasp import GraspGroup as OurGraspGroup
+from dataset.grasp import RectGraspGroup as OurRectGraspGroup
 from dataset.graspnet_dataset import GraspnetPointDataset
 from dataset.pc_dataset_tools import (center2dtopc, data_process,
                                       get_local_patches)
@@ -152,34 +156,6 @@ args = parser.parse_args()
 eps = 1e-6
 
 
-def grasp_filter(camera_pose, gg):
-    rotations = gg.rotations.copy()
-    translations = gg.translations.copy()
-    # transform to matrix
-    T_grasp_in_camera = np.zeros((len(translations), 4, 4))
-    T_grasp_in_camera[:, :3, :3] = rotations
-    T_grasp_in_camera[:, :3, 3] = translations
-    T_grasp_in_camera[:, 3, 3] = 1
-    # get camera pose
-    T_camera_in_base = camera_pose
-    T_grasp_in_base = np.einsum('ij,njk->nik', T_camera_in_base,
-                                T_grasp_in_camera)
-    # filter
-    translations_base = T_grasp_in_base[:, :3, 3]
-    print(translations_base.max(0), translations_base.min(0))
-    rotations_base = T_grasp_in_base[:, :3, :3]
-    mask = np.logical_and(translations_base[:, 2] > 0.01,
-                          translations_base[:, 2] < 1)
-    # make grasp is along to camera orientation and not that parallel to desk
-    mask_parallel = np.logical_and(rotations_base[:, 2, 0] < 0,
-                                   rotations[:, 2, 0] > 0)
-    mask = np.logical_and(mask, mask_parallel)
-    print('grasp before filter ==', len(mask))
-    print('grasp after filter ==', mask.sum())
-    gg = gg[mask]
-    return gg
-
-
 def inference():
     sceneIds = list(range(args.scene_l, args.scene_r))
     # Create Dataset and Dataloader
@@ -205,7 +181,7 @@ def inference():
     test_data = DataLoader(test_dataset,
                            batch_size=1,
                            pin_memory=True,
-                           num_workers=4)
+                           num_workers=0)
 
     # stop rot and zoom for validation
     test_data.dataset.unaug()
@@ -315,19 +291,49 @@ def inference():
 
             # 2d prediction
             x, _, _, _, _ = anchor_data
-            x = x.cuda(non_blocking=True)
+            x = x.to(device='cuda', dtype=torch.float32)
             pred_2d, _ = anchornet(x)
-
-            loc_map, cls_mask, theta_offset, height_offset, width_offset = \
-                anchor_output_process(*pred_2d, sigma=args.sigma)
-
             # sample 2d grasp centers
+            loc_map = anchor_output_process(*pred_2d, sigma=args.sigma)[0]
             rect_gg = sample_2d_centers(loc_map, args.grid_size,
                                         args.center_num, args.grid_size)
+            # plt.imshow(rgb.cpu().numpy().squeeze().transpose(2, 1, 0))
+            # plt.scatter(rect_gg.centers[:, 0] * 2,
+            #             rect_gg.centers[:, 1] * 2,
+            #             s=32,
+            #             c='red')
+            # plt.show()
+            # get regional max with max pooling
+            # normlize every location map
+            # heatmap = gaussian_blur(pred_2d[0].sigmoid(), kernel_size=9, sigma=args.sigma)
+            # _, _, _, h = heatmap.shape
+            # hmax = F.max_pool2d(heatmap,
+            #                     args.grid_size // 2 + 1,
+            #                     stride=1,
+            #                     padding=args.grid_size // 4)
+            # masked_heatmap = heatmap * (hmax == heatmap)
+            # # select top centers
+            # centers = torch.zeros((1, args.center_num, 2),
+            #                       dtype=torch.int32,
+            #                       device='cuda')
+            # center_scores, center_idxs = torch.topk(masked_heatmap.view(1, -1),
+            #                                         k=args.center_num,
+            #                                         dim=-1)
+            # centers[..., 0] = (center_idxs // h)
+            # centers[..., 1] = (center_idxs % h)
+            # centers = centers.squeeze()
+            # rect_gg = OurRectGraspGroup(centers=centers.cpu().numpy())
+            # print(centers.shape)
+            # plt.imshow(rgb.cpu().numpy().squeeze().transpose(2, 1, 0))
+            # plt.scatter(centers[:, 0].cpu().numpy() * 2,
+            #             centers[:, 1].cpu().numpy() * 2,
+            #             s=32,
+            #             c='red')
+            # plt.show()
 
             # get 2d time
             if batch_idx > 0:
-                # torch.cuda.synchronize()
+                torch.cuda.synchronize()
                 time_2d += time() - start
                 start = time()
 
@@ -342,6 +348,8 @@ def inference():
             for rc in random_combination:
                 # get patch
                 if args.patch_only or args.use_patchpc:
+                    rect_gg.depths = rc[1] * np.ones(
+                        rect_gg.size)  # choose rect_gg offset from {-20, 0, 20}
                     # only need to convert to 3d centers
                     valid_local_centers, _ = center2dtopc(
                         [rect_gg],
@@ -371,7 +379,7 @@ def inference():
 
                 # get data time
                 if batch_idx > 0:
-                    # torch.cuda.synchronize()
+                    torch.cuda.synchronize()
                     time_data += time() - start
                     start = time()
 
@@ -433,26 +441,26 @@ def inference():
                     # plt.savefig('local_patch.png', dpi=400)
                     # from time import sleep
                     # sleep(1)
-                    # move to (0, 0, 0)
                     local_patches = local_patches.permute(0, 3, 2,
                                                           1).contiguous()
-                    mask = (local_patches[..., -1:] > 0)
-                    patch_centers = valid_local_centers[0][:, None, None]
-                    patch_centers = patch_centers.expand(
-                        -1, args.patch_size, args.patch_size, -1)
-                    local_patches[..., 3:] -= mask * patch_centers
                 else:
                     local_patches = None
 
                 # norm space
                 if args.norm_space and local_patches is not None:
+                    # move to (0, 0, 0)
+                    mask = (local_patches[..., -1:] > 0)
+                    patch_centers = valid_local_centers[0][:, None, None]
+                    patch_centers = patch_centers.expand(
+                        -1, args.patch_size, args.patch_size, -1)
+                    local_patches[..., 3:] -= mask * patch_centers
                     # grid size in real = 2 * augmented_width
                     # grid size in pixel = 2 * fx * augmented_width / center_depth
                     local_patches[..., 3:] /= args.anchor_w / 1e3
 
                 # get gamma and beta classification result
                 if args.patch_only:
-                    _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
+                    features, pred, offset, theta_cls, theta_offset, width_reg = localnet(
                         local_patches)
                 else:
                     if args.use_patchpc:
@@ -462,6 +470,18 @@ def inference():
                         input_pcs = pc_group
                     _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
                         input_pcs, local_patches)
+
+                # vis activation maps
+                # feat_maps = features[-1]
+                # for i in range(len(feat_maps)):
+                #     f = feat_maps[i:i+1].mean(1, keepdim=True)
+                #     f = F.interpolate(f, (args.patch_size, args.patch_size),
+                #                       mode='bilinear')
+                #     plt.subplot(121)
+                #     plt.imshow(local_patches[i, ..., :3].cpu().numpy())
+                #     plt.subplot(122)
+                #     plt.imshow(f.cpu().numpy().squeeze(), cmap='jet')
+                #     plt.show()
 
                 theta_cls = theta_cls.sigmoid().clip(
                     eps, 1 - eps).detach().cpu().numpy().squeeze()
@@ -633,11 +653,11 @@ if __name__ == '__main__':
     # set torch and gpu setting
     np.set_printoptions(precision=4, suppress=True)
     torch.set_printoptions(precision=4, sci_mode=False)
-    if torch.cuda.is_available():
-        torch.backends.cudnn.enabled = True
-        torch.backends.cudnn.benchmark = False
-    else:
-        raise RuntimeError('CUDA not available')
+    # if torch.cuda.is_available():
+    #     torch.backends.cudnn.enabled = True
+    #     torch.backends.cudnn.benchmark = False
+    # else:
+    #     raise RuntimeError('CUDA not available')
 
     # random seed
     random.seed(args.random_seed)
