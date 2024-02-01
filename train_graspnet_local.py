@@ -189,12 +189,6 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                 else:
                     local_patches[..., 3:] /= args.anchor_w / 1e3
 
-            # interpolate to given size
-            if args.patch_size != 64:
-                local_patches = F.interpolate(
-                    local_patches.permute(0, 3, 1, 2),
-                    (args.patch_size, args.patch_size),
-                    mode='nearest').permute(0, 2, 3, 1)
             # get gamma and beta classification result
             if args.patch_only:
                 _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
