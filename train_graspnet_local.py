@@ -189,16 +189,17 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                 else:
                     local_patches[..., 3:] /= args.anchor_w / 1e3
 
+            # interpolate to given size
+            if args.patch_size != 64:
+                local_patches = F.interpolate(
+                    local_patches.permute(0, 3, 1, 2),
+                    (args.patch_size, args.patch_size),
+                    mode='nearest').permute(0, 2, 3, 1)
             # get gamma and beta classification result
             if args.patch_only:
                 _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
                     local_patches)
             elif args.use_patchpc:
-                # interpolate to 32x32=1024 points
-                local_patches = F.interpolate(local_patches.permute(0, 3, 1, 2),
-                                              (32, 32),
-                                              mode='nearest').permute(
-                                                  0, 2, 3, 1)
                 pc_group = local_patches.view(len(local_patches), -1,
                                               6).contiguous()
                 _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
@@ -386,42 +387,15 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
             local_xys *= local_zs
         local_patches = torch.cat([local_rgbs, local_xys, local_zs], -1)
 
-        # vis
-        for idx in range(len(local_patches)):
-            print(idx)
-            # idx = 9
-            plt.subplot(221)
-            plt.imshow(local_patches[idx, ..., :3].cpu().numpy())
-            plt.subplot(222)
-            plt.imshow(local_patches[idx, ..., 3].cpu().numpy())
-            plt.subplot(223)
-            plt.imshow(local_patches[idx, ..., 4].cpu().numpy())
-            plt.subplot(224)
-            plt.imshow(local_patches[idx, ..., 5].cpu().numpy())
-            plt.show()
-            cloud = local_patches[idx, ..., 3:].view(-1, 3).cpu().numpy()
-            rgb = local_patches[idx, ..., :3].view(-1, 3).cpu().numpy()
-            vispc = o3d.geometry.PointCloud()
-            vispc.points = o3d.utility.Vector3dVector(cloud)
-            vispc.colors = o3d.utility.Vector3dVector(rgb)
-            o3d.visualization.draw_geometries([vispc])
-        # gg_label = gg_labels[idx]
-        # print(len(gg_label))
-        # gg = OurGraspGroup(translations=gg_label[:, :3],
-        #                    rotations=get_rotation(gg_label[:, 3],
-        #                                           gg_label[:, 4], gg_label[:,
-        #                                                                    5]),
-        #                    widths=gg_label[:, -1])
-        # print(gg_label)
-        # grasp_geo = gg.to_open3d_geometry_list()
-
         # norm space
         if args.norm_space:
             # move to (0, 0, 0)
             mask = (local_zs > 0)
             patch_centers = local_centers[:, None,
-                                          None].expand(-1, args.patch_size,
-                                                       args.patch_size, -1)
+                                          None].expand(-1,
+                                                       local_patches.shape[1],
+                                                       local_patches.shape[2],
+                                                       -1)
             # patch_centers = local_patches[..., 3:].mean(1, keepdim=True)
             local_patches[..., 3:] -= mask * patch_centers
             # grid size in real = 2 * augmented_width
@@ -431,6 +405,40 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
             else:
                 local_patches[..., 3:] /= args.anchor_w / 1e3
 
+        # vis
+        # for idx in range(len(local_patches)):
+        #     print(idx)
+        # idx = 9
+        # plt.subplot(221)
+        # plt.imshow(local_patches[idx, ..., :3].cpu().numpy())
+        # plt.subplot(222)
+        # plt.imshow(local_patches[idx, ..., 3].cpu().numpy())
+        # plt.subplot(223)
+        # plt.imshow(local_patches[idx, ..., 4].cpu().numpy())
+        # plt.subplot(224)
+        # plt.imshow(local_patches[idx, ..., 5].cpu().numpy())
+        # plt.show()
+        # gg_label = gg_labels[idx]
+        # print(len(gg_label))
+        # gg = OurGraspGroup(translations=gg_label[:, :3],
+        #                    rotations=get_rotation(gg_label[:, 3],
+        #                                           gg_label[:, 4], gg_label[:,
+        #                                                                    5]),
+        #                    widths=gg_label[:, -1])
+        # print(gg_label)
+        # grasp_geo = gg.to_open3d_geometry_list()
+        # cloud = local_patches[idx, ..., 3:].view(-1, 3).cpu().numpy()
+        # rgb = local_patches[idx, ..., :3].view(-1, 3).cpu().numpy()
+        # vispc = o3d.geometry.PointCloud()
+        # vispc.points = o3d.utility.Vector3dVector(cloud)
+        # vispc.colors = o3d.utility.Vector3dVector(rgb)
+        # o3d.visualization.draw_geometries([vispc])
+
+        # interpolate to given size
+        if args.patch_size != 64:
+            local_patches = F.interpolate(local_patches.permute(0, 3, 1, 2),
+                                          (args.patch_size, args.patch_size),
+                                          mode='nearest').permute(0, 2, 3, 1)
         # network
         if args.patch_only:
             features, pred, offset, theta_cls, theta_offset, width_reg = localnet(
@@ -439,11 +447,6 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
             if args.use_fullpc:
                 input_pcs = local_gtpcs
             elif args.use_patchpc:
-                # interpolate to 32x32=1024 points
-                local_patches = F.interpolate(local_patches.permute(0, 3, 1, 2),
-                                              (32, 32),
-                                              mode='nearest').permute(
-                                                  0, 2, 3, 1)
                 input_pcs = local_patches.view(len(local_patches), -1,
                                                6).contiguous()
             else:
