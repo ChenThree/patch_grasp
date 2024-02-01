@@ -209,16 +209,17 @@ def inference():
         logging.info(f'macs == {macs}  params == {params}')
     else:
         localnet = PointMultiGraspNet(args.anchor_num**2,
+                                      in_dim=6,
+                                      points=args.group_num,
                                       theta_k_cls=6,
                                       embed_dim=args.embed_dim,
                                       dim_expansion=[4, 4],
-                                      pre_blocks=[1, 1],
-                                      pos_blocks=[1, 1],
+                                      pre_blocks=[2, 2],
+                                      pos_blocks=[2, 2],
                                       k_neighbors=[16, 16],
                                       reducers=[4, 4],
                                       anchor_w=args.anchor_w,
-                                      mode=args.mode,
-                                      patch_fusion=args.patch_fusion)
+                                      mode=args.mode)
 
     localnet_params = sum(p.numel() for p in localnet.parameters())
     logging.info(f'localnet paras == {localnet_params}')
@@ -458,14 +459,20 @@ def inference():
                     # grid size in pixel = 2 * fx * augmented_width / center_depth
                     local_patches[..., 3:] /= args.anchor_w / 1e3
 
+                # interpolate to given size
+                if args.patch_size != 64 and local_patches is not None:
+                    local_patches = F.interpolate(
+                        local_patches.permute(0, 3, 1, 2),
+                        (args.patch_size, args.patch_size),
+                        mode='nearest').permute(0, 2, 3, 1)
                 # get gamma and beta classification result
                 if args.patch_only:
                     features, pred, offset, theta_cls, theta_offset, width_reg = localnet(
                         local_patches)
                 else:
                     if args.use_patchpc:
-                        input_pcs = local_patches[..., 3:].view(
-                            len(local_patches), -1, 3).contiguous()
+                        input_pcs = local_patches.view(len(local_patches), -1,
+                                                       6).contiguous()
                     else:
                         input_pcs = pc_group
                     _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
