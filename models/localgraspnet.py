@@ -140,7 +140,7 @@ class PointMultiGraspNet(nn.Module):
                                          out_channel=point_feat_dim,
                                          channels=channels,
                                          D=3,
-                                         use_resblock=False,
+                                         use_resblock=True,
                                          z_pool=True)
             minfcnn_params = sum(p.numel() for p in self.minfcnn.parameters())
             logging.info(f'minfcnn paras == {minfcnn_params}')
