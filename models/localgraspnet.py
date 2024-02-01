@@ -191,8 +191,11 @@ class PointMultiGraspNet(nn.Module):
             points = points.transpose(1, 2).contiguous()  # (B, 3, N)
             features = self.pointnet(points)
         elif self.mode == 'pointmlp':
-            points = points.transpose(1, 2).contiguous()  # (B, 3, N)
-            features = self.pointmlp(points)
+            if points.shape[1] == 6:
+                features = self.pointmlp(
+                    points.transpose(1, 2).clone(), points[..., 3:])
+            else:
+                features = self.pointmlp(points.transpose(1, 2).clone(), points)
         elif self.mode == 'minfcnn':
             # pre-process for sparse tensor
             feats = points.clone()

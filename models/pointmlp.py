@@ -427,9 +427,7 @@ class Model(nn.Module):
 
         self.act = get_activation(activation)
 
-    def forward(self, x):
-        xyz = x[:, :self.in_dim].permute(
-            0, 2, 1).contiguous()  #TODO: check fps with/without features
+    def forward(self, x, xyz):
         # points and feature embedding
         f_point = self.embedding(x[:, :self.in_dim])  # B,D,N
         # features
