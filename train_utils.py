@@ -246,6 +246,12 @@ def parse_args():
         help='Network batch step cnt (batch_size * step_cnt == real_batch_size)'
     )
     parser.add_argument('--noise', type=float, default=0.0, help='Depth noise')
+    parser.add_argument('--aug-theta',
+                        action='store_true',
+                        help='whether to random rotate patch in theta angle')
+    parser.add_argument('--aug-scale',
+                        action='store_true',
+                        help='whether to random scale patch in anchor_w')
 
     # grasp detection
     parser.add_argument('--local-k',
