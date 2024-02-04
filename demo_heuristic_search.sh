@@ -1,0 +1,28 @@
+CUDA_VISIBLE_DEVICES=0 python demo_heuristic_search.py \
+--center-num 64 \
+--init-ratio 12 \
+--stages 2000 \
+--norm-space \
+--patch-only \
+--patch-size 64 \
+--adaptive-patch \
+--mode coordresnet \
+--model-type small \
+--embed-dim 256 \
+--use-info \
+--anchor-w 60 \
+--grid-size 12 \
+--all-points-num 10000 \
+--group-num 512 \
+--local-k 10 \
+--ratio 8 \
+--anchor-num 7 \
+--anchor-k 6 \
+--anchor-z 20 \
+--input-h 360 \
+--input-w 640 \
+--local-thres 0.01 \
+--heatmap-thres 0.01 \
+--checkpoint 'logs/240120_020357_graspnet_adapt_norm_coordgatedresnet_logw_randsize_realsense/epoch_6_acc_0.947_cover_0.813' \
+--rgb-path './images/demo_rgb1.png' \
+--depth-path './images/demo_depth1.png'
