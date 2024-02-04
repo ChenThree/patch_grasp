@@ -448,7 +448,7 @@ if __name__ == '__main__':
     vis.create_window()
     # read image and conver to tensor
     total_time = 0
-    image_time, inference_time, render_time = 0
+    image_time, inference_time, render_time = 0, 0, 0
     for i in range(args.times):
         start = time()
         # ori_depth = np.array(Image.open(args.depth_path))
