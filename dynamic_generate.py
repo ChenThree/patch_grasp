@@ -484,8 +484,7 @@ if __name__ == '__main__':
         start = time()
 
         # inference
-        pred_gg = inference(vis,
-                            view_points,
+        pred_gg = inference(view_points,
                             rgbd,
                             x,
                             ori_rgb,
