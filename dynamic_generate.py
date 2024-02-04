@@ -171,8 +171,7 @@ class PointCloudHelper:
         return xyzs.permute(0, 3, 1, 2)
 
 
-def inference(vis,
-              view_points,
+def inference(view_points,
               rgbd,
               x,
               ori_rgb,
@@ -385,25 +384,6 @@ def inference(vis,
         # pred_gg = pred_gg[mask]
         # pred_gg = pred_gg.nms(0.02 * args.anchor_w / 60, 60 * np.pi / 180)
         pred_gg = pred_gg.nms()
-
-        # get grasp vs
-        grasp_geo = pred_gg.to_open3d_geometry_list()
-        cloud = view_points[..., :3].cpu().numpy().squeeze()
-        rgb = view_points[..., 3:6].cpu().numpy().squeeze()
-        vispc = o3d.geometry.PointCloud()
-        vispc.points = o3d.utility.Vector3dVector(cloud)
-        vispc.colors = o3d.utility.Vector3dVector(rgb)
-        grasp_geo = pred_gg.to_open3d_geometry_list()
-        # update open3d visualizer
-        vis.clear_geometries()
-        vis.add_geometry(vispc)
-        for g in grasp_geo:
-            vis.add_geometry(g)
-        ctr = vis.get_view_control()
-        ctr.rotate(0, 925)
-        ctr.set_zoom(0.4)
-        vis.update_renderer()
-        vis.poll_events()
         return pred_gg
 
 
@@ -467,7 +447,10 @@ if __name__ == '__main__':
     vis = o3d.visualization.Visualizer()
     vis.create_window()
     # read image and conver to tensor
+    total_time = 0
+    image_time, inference_time, render_time = 0
     for i in range(args.times):
+        start = time()
         # ori_depth = np.array(Image.open(args.depth_path))
         # ori_rgb = np.array(Image.open(args.rgb_path)) / 255.0
         ori_rgb, ori_depth = camera.get_image()
@@ -497,6 +480,9 @@ if __name__ == '__main__':
         x = torch.concat([depth[None], rgb], 1)
         x = x.to(device='cuda', dtype=torch.float32)
 
+        image_time += (time() - start) * 1e3
+        start = time()
+
         # inference
         pred_gg = inference(vis,
                             view_points,
@@ -507,4 +493,32 @@ if __name__ == '__main__':
                             use_heatmap=True,
                             vis_heatmap=False)
 
+        inference_time += time() - start
+        start = time()
+
+        # get grasp vs
+        grasp_geo = pred_gg.to_open3d_geometry_list()
+        cloud = view_points[..., :3].cpu().numpy().squeeze()
+        rgb = view_points[..., 3:6].cpu().numpy().squeeze()
+        vispc = o3d.geometry.PointCloud()
+        vispc.points = o3d.utility.Vector3dVector(cloud)
+        vispc.colors = o3d.utility.Vector3dVector(rgb)
+        grasp_geo = pred_gg.to_open3d_geometry_list()
+        # update open3d visualizer
+        vis.clear_geometries()
+        vis.add_geometry(vispc)
+        for g in grasp_geo:
+            vis.add_geometry(g)
+        ctr = vis.get_view_control()
+        ctr.rotate(0, 925)
+        ctr.set_zoom(0.4)
+        vis.update_renderer()
+        vis.poll_events()
+
+        render_time += time() - start
+
+    print('total ==', total_time * 1e3 / args.times)
+    print('image ==', image_time * 1e3 / args.times)
+    print('inference ==', inference_time * 1e3 / args.times)
+    print('render ==', render_time * 1e3 / args.times)
     vis.destroy_window()
