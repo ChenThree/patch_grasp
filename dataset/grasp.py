@@ -120,10 +120,10 @@ class Grasp():
 
     def to_open3d_geometry(self, color=None, scale=1.0):
         # default gripper setting
-        finger_width = 0.004
+        finger_width = 0.004 * scale
         tail_length = 0.04 * scale
         depth_base = 0.02 * scale
-        self.height = 0.002
+        self.height = 0.002 * scale
 
         def create_mesh_box(width, height, depth):
             box = o3d.geometry.TriangleMesh()
@@ -405,21 +405,17 @@ class GraspGroup():
         return GraspGroup.from_list(
             sorted(self, key=lambda x: x.score, reverse=True))
 
-    def nms(self):
+    def nms(self, dis=0.03, angle=60 / 180 * np.pi):
         # use graspnetAPI to nms
-        gg = GraspNetGraspGroup()
-        for g in self:
-            g = GraspNetGrasp(
-                g.score,
-                g.width,
-                g.height,
-                g.depth,
-                g.rotation.reshape((9, )),
-                g.translation,
-                -1,
-            )
-            gg.add(g)
-        gg = gg.nms(0.03, 60 / 180 * np.pi)
+        gg = GraspNetGraspGroup(np.zeros((len(self), 17)))
+        gg.scores = self.scores
+        gg.widths = self.widths
+        gg.heights = self.heights
+        gg.depths = self.depths
+        gg.rotation_matrices = self.rotations
+        gg.translations = self.translations
+        gg.object_ids = np.full((len(self), ), -1)
+        gg = gg.nms(dis, angle)
         return GraspGroup(translations=gg.translations,
                           rotations=gg.rotation_matrices,
                           heights=gg.heights,
