@@ -372,16 +372,16 @@ def inference(view_points,
                                                        k=args.local_k)
 
         # collision detect
-        # pred_gg, valid_mask = collision_detect(
-        #     view_points[..., :3].squeeze(),  # batch_size == 1 when valid
-        #     pred_6d_gg,
-        #     mode='graspnet')
-        # pred_grasp = pred_grasp[valid_mask]
-        pred_gg = pred_6d_gg
+        pred_gg, valid_mask = collision_detect(
+            view_points[..., :3].squeeze(),  # batch_size == 1 when valid
+            pred_6d_gg,
+            mode='graspnet')
+        pred_grasp = pred_grasp[valid_mask]
+        # pred_gg = pred_6d_gg
 
         # nms
-        # mask = (pred_gg.scores > 0.5)
-        # pred_gg = pred_gg[mask]
+        mask = (pred_gg.scores > 0.5)
+        pred_gg = pred_gg[mask]
         # pred_gg = pred_gg.nms(0.02 * args.anchor_w / 60, 60 * np.pi / 180)
         pred_gg = pred_gg.nms()
         return pred_gg
@@ -480,7 +480,7 @@ if __name__ == '__main__':
         x = torch.concat([depth[None], rgb], 1)
         x = x.to(device='cuda', dtype=torch.float32)
 
-        image_time += (time() - start) * 1e3
+        image_time += time() - start
         start = time()
 
         # inference
@@ -516,7 +516,8 @@ if __name__ == '__main__':
 
         render_time += time() - start
 
-    print('total ==', total_time * 1e3 / args.times)
+    print('total ==',
+          (image_time + inference_time + render_time) * 1e3 / args.times)
     print('image ==', image_time * 1e3 / args.times)
     print('inference ==', inference_time * 1e3 / args.times)
     print('render ==', render_time * 1e3 / args.times)
