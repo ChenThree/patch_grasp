@@ -137,7 +137,7 @@ def pointcloud_filter(robot: RobotController, points_in_camera):
                               < 0.5)
     mask2 = torch.logical_and(points_in_base[:, 1] > 0.3, points_in_base[:, 1]
                               < 1.0)
-    mask3 = torch.logical_and(points_in_base[:, 2] > 0.1, points_in_base[:, 2]
+    mask3 = torch.logical_and(points_in_base[:, 2] > 0.05, points_in_base[:, 2]
                               < 1.0)
     mask = torch.logical_and(torch.logical_and(mask1, mask2), mask3)
     filtered_points = points_in_camera[mask][None]
@@ -165,10 +165,9 @@ def grasp_filter(robot: RobotController, gg):
     # filter
     translations = T_grasp_in_base[:, :3, 3]
     rotations = T_grasp_in_base[:, :3, :3]
-    mask1 = np.logical_and(translations[:, 0] > -0.45, translations[:, 0]
-                           < 0.45)
-    mask2 = np.logical_and(translations[:, 1] > 0.35, translations[:, 1] < 0.95)
-    mask3 = np.logical_and(translations[:, 2] > 0.14, translations[:, 2] < 1)
+    mask1 = np.logical_and(translations[:, 0] > -0.3, translations[:, 0] < 0.3)
+    mask2 = np.logical_and(translations[:, 1] > 0.3, translations[:, 1] < 0.8)
+    mask3 = np.logical_and(translations[:, 2] > 0.05, translations[:, 2] < 1)
     mask = np.logical_and(np.logical_and(mask1, mask2), mask3)
     # make grasp is not that parallel to desk
     mask_parallel = np.logical_and(rotations[:, 2, 0] < -0.5, rotations[:, 1, 0]
@@ -453,8 +452,11 @@ def inference(view_points,
         pred_grasp = pred_grasp[valid_mask]
         # pred_gg = pred_6d_gg
 
+        # filter
+        pred_gg = grasp_filter(robot, pred_gg)
+
         # nms
-        mask = (pred_gg.scores > 0.5)
+        mask = (pred_gg.scores > 0.3)
         pred_gg = pred_gg[mask]
         # pred_gg = pred_gg.nms(0.02 * args.anchor_w / 60, 60 * np.pi / 180)
         pred_gg = pred_gg.nms()
@@ -472,7 +474,7 @@ def trans_camera_to_base(robot: RobotController, T_pose_in_camera):
     return T_pose_in_base
 
 
-def execute(robot: RobotController, pred_gg):
+def execute(robot: RobotController, pred_gg, test_ind):
     T_pose_in_camera = np.zeros((4, 4))
     T_pose_in_camera[:3, :3] = pred_gg.rotations[0]
     T_pose_in_camera[:3, 3] = pred_gg.translations[0]
@@ -494,7 +496,7 @@ def execute(robot: RobotController, pred_gg):
     pos = T_pose_in_base[:3, 3]
     q = matrix_to_q(T_pose_in_base[:3, :3])
     grasp_pose = np.hstack([pos, q])
-    robot.get_grasp(grasp_pose, force=50, need_confirm=False)
+    robot.get_grasp(grasp_pose, force=80, need_confirm=False)
 
 
 if __name__ == '__main__':
@@ -553,11 +555,12 @@ if __name__ == '__main__':
     localnet.eval()
 
     # set up camera and robot
-    robot = RobotController(a=0.5, v=0.3, planner='RRT')
+    robot = RobotController(a=0.8, v=0.8, planner='RRT')
     camera = RealsenseCamera()
     # set up visualizer
     vis = o3d.visualization.Visualizer()
     vis.create_window()
+    test_ind = 0
     try:
         while True:
             robot.move_home()
@@ -566,7 +569,7 @@ if __name__ == '__main__':
             # ori_rgb = np.array(Image.open(args.rgb_path)) / 255.0
             ori_rgb, ori_depth = camera.get_image()
             ori_depth = ori_depth.astype(np.float32)
-            # ori_depth = np.clip(ori_depth, 0, 1000)
+            ori_depth = np.clip(ori_depth, 0, 1000)
             ori_rgb = torch.from_numpy(ori_rgb).permute(2, 1, 0)[None]
             ori_rgb = ori_rgb.to(device='cuda', dtype=torch.float32)
             ori_depth = torch.from_numpy(ori_depth).T[None]
@@ -607,10 +610,12 @@ if __name__ == '__main__':
             vispc = o3d.geometry.PointCloud()
             vispc.points = o3d.utility.Vector3dVector(cloud)
             vispc.colors = o3d.utility.Vector3dVector(rgb)
-            grasp_geo = pred_gg.to_open3d_geometry_list()
+            top_grasp = pred_gg[0:1].to_open3d_geometry_list(scale=4.0)
+            grasp_geo = pred_gg[1:].to_open3d_geometry_list()
             # update open3d visualizer
             vis.clear_geometries()
             vis.add_geometry(vispc)
+            vis.add_geometry(top_grasp[0])
             for g in grasp_geo:
                 vis.add_geometry(g)
             ctr = vis.get_view_control()
@@ -622,9 +627,13 @@ if __name__ == '__main__':
             if len(pred_gg) == 0:
                 print('No grasp found!')
             else:
-                execute(robot, pred_gg)
-            # keyboard_input = input("continue? y/n: ")
-            # if keyboard_input != "y":
-            #     break
+                keyboard_input = input('execute? y/n: ')
+                if keyboard_input == 'y':
+                    execute(robot, pred_gg, test_ind)
+                else:
+                    keyboard_input = input('continue? y/n: ')
+                    if keyboard_input != 'y':
+                        break
+
     except KeyboardInterrupt:
         vis.destroy_window()
