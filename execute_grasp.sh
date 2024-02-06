@@ -1,18 +1,24 @@
 CUDA_VISIBLE_DEVICES=0 python execute_grasp.py \
+--center-num 64 \
+--mode coordresnet \
+--model-type small \
+--use-info \
+--norm-space \
+--adaptive-patch \
+--embed-dim 256 \
 --anchor-k 6 \
---anchor-w 50 \
+--anchor-w 60 \
 --anchor-z 20 \
 --ratio 8 \
 --grid-size 12 \
 --input-h 360 \
 --input-w 640 \
 --anchor-num 7 \
---all-points-num 51200 \
+--all-points-num 20000 \
 --group-num 512 \
---center-num 128 \
---local-k 5 \
+--local-k 10 \
 --rotation-num 1 \
 --local-thres 0.01 \
 --heatmap-thres 0.01 \
---checkpoint './real2'
+--checkpoint 'logs/240120_020357_graspnet_adapt_norm_coordgatedresnet_logw_randsize_realsense/epoch_6_acc_0.947_cover_0.813'
 # --vis-heatmap

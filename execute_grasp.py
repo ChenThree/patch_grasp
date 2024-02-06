@@ -560,8 +560,8 @@ if __name__ == '__main__':
     vis.create_window()
     try:
         while True:
-            # robot.move_home()
-            robot.move_newhome()
+            robot.move_home()
+            # robot.move_newhome()
             # ori_depth = np.array(Image.open(args.depth_path))
             # ori_rgb = np.array(Image.open(args.rgb_path)) / 255.0
             ori_rgb, ori_depth = camera.get_image()
