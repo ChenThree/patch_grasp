@@ -1,6 +1,6 @@
 CUDA_VISIBLE_DEVICES=0 python dynamic_generate.py \
---times 100 \
---center-num 48 \
+--times 1000 \
+--center-num 64 \
 --mode coordresnet \
 --model-type small \
 --use-info \

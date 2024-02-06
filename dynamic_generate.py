@@ -7,6 +7,9 @@ import numpy as np
 import open3d as o3d
 import torch
 import torch.nn.functional as F
+import matplotlib
+
+matplotlib.use('TkAgg')
 from matplotlib import pyplot as plt
 from PIL import Image
 from thop import clever_format, profile
@@ -23,6 +26,8 @@ from models.localgraspnet import PatchMultiGraspNet
 from train_utils import *
 
 from GraspToolBox.image_helpers import RealsenseCamera
+from execute_grasp import pointcloud_filter, grasp_filter
+from GraspToolBox.robot_helpers import RobotController
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--checkpoint-path', default=None)
@@ -379,10 +384,14 @@ def inference(view_points,
         # pred_gg = pred_6d_gg
 
         # nms
-        mask = (pred_gg.scores > 0.5)
+        mask = (pred_gg.scores > 0.45)
         pred_gg = pred_gg[mask]
-        # pred_gg = pred_gg.nms(0.02 * args.anchor_w / 60, 60 * np.pi / 180)
-        pred_gg = pred_gg.nms()
+        pred_gg = pred_gg.nms(0.02 * args.anchor_w / 60, 45 * np.pi / 180)
+        pc_center = view_points.mean(0).cpu().numpy()[:3]
+        center_dis = ((pred_gg.translations - pc_center)**2).sum(-1)
+        idxs = sorted(range(len(center_dis)), key=lambda k: center_dis[k])
+        pred_gg = pred_gg[idxs[:int(0.8 * len(idxs))]]
+        # pred_gg = pred_gg.nms()
         return pred_gg
 
 
@@ -441,6 +450,10 @@ if __name__ == '__main__':
     anchornet.eval()
     localnet.eval()
 
+    # set up robot
+    # robot = RobotController(a=0.5,
+    #                         v=0.3,
+    #                         planner='RRT')
     # set up visualizer
     camera = RealsenseCamera()
     vis = o3d.visualization.Visualizer()
@@ -448,6 +461,7 @@ if __name__ == '__main__':
     # read image and conver to tensor
     total_time = 0
     image_time, inference_time, render_time = 0, 0, 0
+    ax1, ax2 = None, None
     for i in range(args.times + 1):
         if i > 0:
             start = time()
@@ -455,7 +469,20 @@ if __name__ == '__main__':
         # ori_rgb = np.array(Image.open(args.rgb_path)) / 255.0
         ori_rgb, ori_depth = camera.get_image()
         ori_depth = ori_depth.astype(np.float32)
-        # ori_depth = np.clip(ori_depth, 0, 1000)
+        # if ax1 is None:
+        #     plt.ion()
+        #     plt.figure()
+        #     ax1 = plt.imshow(ori_rgb)
+        #     plt.show()
+        #     plt.figure()
+        #     ax2 = plt.imshow(ori_depth)
+        #     plt.show()
+        # else:
+        #     ax1.set_data(ori_rgb)
+        #     ax2.set_data(ori_depth)
+        # plt.draw()
+        # plt.pause(1e-3)
+        ori_depth = np.clip(ori_depth, 0, 1000)
         ori_rgb = torch.from_numpy(ori_rgb).permute(2, 1, 0)[None]
         ori_rgb = ori_rgb.to(device='cuda', dtype=torch.float32)
         ori_depth = torch.from_numpy(ori_depth).T[None]
