@@ -343,7 +343,6 @@ def inference(view_points,
             # grid size in real = 2 * augmented_width
             # grid size in pixel = 2 * fx * augmented_width / center_depth
             local_patches[..., 3:] /= args.anchor_w / 1e3
-
         # get gamma and beta classification result
         _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
             local_patches)
@@ -449,8 +448,9 @@ if __name__ == '__main__':
     # read image and conver to tensor
     total_time = 0
     image_time, inference_time, render_time = 0, 0, 0
-    for i in range(args.times):
-        start = time()
+    for i in range(args.times + 1):
+        if i > 0:
+            start = time()
         # ori_depth = np.array(Image.open(args.depth_path))
         # ori_rgb = np.array(Image.open(args.rgb_path)) / 255.0
         ori_rgb, ori_depth = camera.get_image()
@@ -480,8 +480,9 @@ if __name__ == '__main__':
         x = torch.concat([depth[None], rgb], 1)
         x = x.to(device='cuda', dtype=torch.float32)
 
-        image_time += time() - start
-        start = time()
+        if i > 0:
+            image_time += time() - start
+            start = time()
 
         # inference
         pred_gg = inference(view_points,
@@ -492,8 +493,9 @@ if __name__ == '__main__':
                             use_heatmap=True,
                             vis_heatmap=False)
 
-        inference_time += time() - start
-        start = time()
+        if i > 0:
+            inference_time += time() - start
+            start = time()
 
         # get grasp vs
         grasp_geo = pred_gg.to_open3d_geometry_list()
@@ -514,7 +516,8 @@ if __name__ == '__main__':
         vis.update_renderer()
         vis.poll_events()
 
-        render_time += time() - start
+        if i > 0:
+            render_time += time() - start
 
     print('total ==',
           (image_time + inference_time + render_time) * 1e3 / args.times)
