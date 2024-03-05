@@ -345,6 +345,14 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
     optimizer.zero_grad()
     localnet.train()
 
+    # update grl coef
+    localnet.module.grl.alpha = torch.tensor(
+        2 / (1 + np.exp(-5.0 * epoch / args.epochs)) - 1,
+        dtype=torch.float32,
+        device='cuda',
+        requires_grad=False)
+    print('current alpha ==', localnet.module.grl.alpha.item())
+
     # rot and zoom for trainning
     # train_data.dataset.train()
 
@@ -453,6 +461,9 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
             features, pred, offset, theta_cls, theta_offset, width_reg = localnet(
                 input_pcs, local_patches)
 
+        if args.use_grl:
+            pred, domain_cls = pred
+
         # cal valid center num
         total_center_num += len(gg_labels)
         for gg in gg_labels:
@@ -484,8 +495,10 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
             scene_idxs = idxs // 256
             scene_idxs = scene_idxs[:, None].repeat(1, args.center_num)
             scene_idxs = scene_idxs.reshape(-1).cuda()
-            domain_loss = F.nll_loss(F.log_softmax(features, 1), scene_idxs)
-            print(domain_loss.item())
+            domain_loss = F.nll_loss(F.log_softmax(domain_cls, 1), scene_idxs)
+            acc = (domain_cls.detach().max(1)[1]
+                   == scene_idxs).sum() / len(domain_cls)
+            # print(domain_loss.item(), acc.item())
 
         # get theta loss
         theta_lossd = compute_theta_width_loss(theta_cls,

@@ -430,6 +430,7 @@ class PatchMultiGraspNet(nn.Module):
         info_dim, neck_dim = 2, 256
         # gradient reveral layer
         if use_grl:
+            self.grl = GradientReversal(alpha=0.0)
             self.domain_cls = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
                                             nn.Dropout(dropout_p),
                                             nn.Linear(neck_dim, 100))
@@ -545,7 +546,7 @@ class PatchMultiGraspNet(nn.Module):
         f = self.pool_layer(f).flatten(1)
         # grl domain classifier
         if self.use_grl:
-            domain_cls = self.domain_cls(f)
+            domain_cls = self.domain_cls(self.grl(f))
 
         # get theta, theta_offset and width
         theta_cls = self.theta_cls(f)
@@ -560,7 +561,8 @@ class PatchMultiGraspNet(nn.Module):
         offset = self.offset_reg(f).view(-1, self.k_cls, 3)
 
         if self.use_grl:
-            return domain_cls, pred, offset, theta_cls, theta_offset, width_reg
+            return features, (
+                pred, domain_cls), offset, theta_cls, theta_offset, width_reg
         return features, pred, offset, theta_cls, theta_offset, width_reg
 
 
