@@ -90,6 +90,7 @@ parser.add_argument('--xyz-mode',
 parser.add_argument('--embed-dim', type=int)
 parser.add_argument('--use-fullpc', action='store_true')
 parser.add_argument('--use-patchpc', action='store_true')
+parser.add_argument('--use-grl', action='store_true')
 parser.add_argument('--use-info',
                     action='store_true',
                     help='wheter use patch-pc to train')
@@ -181,7 +182,7 @@ def inference():
     test_data = DataLoader(test_dataset,
                            batch_size=1,
                            pin_memory=True,
-                           num_workers=0)
+                           num_workers=4)
 
     # stop rot and zoom for validation
     test_data.dataset.unaug()
@@ -202,7 +203,8 @@ def inference():
                                       mode=args.mode,
                                       model_type=args.model_type,
                                       xyz_mode=args.xyz_mode,
-                                      use_info=args.use_info)
+                                      use_info=args.use_info,
+                                      use_grl=args.use_grl)
         x = torch.randn((48, 64, 64, 6), device='cuda')
         macs, params = clever_format(profile(localnet.cuda(), inputs=(x, )),
                                      '%.3f')
@@ -255,16 +257,13 @@ def inference():
     localnet.eval()
 
     time_2d, time_data, time_6d, time_colli, time_nms = 0, 0, 0, 0, 0
-    # random_width = np.array([0.08, 0.10, 0.12])
-    # random_z_offset = np.array([-20, 0, 20])
-    random_width = np.array([0.10])
-    random_z_offset = np.array([0])
-    random_combination = np.array(np.meshgrid(random_width,
-                                              random_z_offset)).T.reshape(
-                                                  -1, 2)
+    gripper_widths = np.array([0.10])
     batch_idx = -1
     sum_grasp_num = 0
     sum_grasp_width = 0
+    save_features = True
+    if save_features:
+        total_features = []
     with torch.no_grad():
         for anchor_data, rgb, depth, grasppaths, gtdepth, fullpcs in tqdm(
                 test_data, desc='test', ncols=80):
@@ -298,39 +297,6 @@ def inference():
             loc_map = anchor_output_process(*pred_2d, sigma=args.sigma)[0]
             rect_gg = sample_2d_centers(loc_map, args.grid_size,
                                         args.center_num, args.grid_size)
-            # plt.imshow(rgb.cpu().numpy().squeeze().transpose(2, 1, 0))
-            # plt.scatter(rect_gg.centers[:, 0] * 2,
-            #             rect_gg.centers[:, 1] * 2,
-            #             s=32,
-            #             c='red')
-            # plt.show()
-            # get regional max with max pooling
-            # normlize every location map
-            # heatmap = gaussian_blur(pred_2d[0].sigmoid(), kernel_size=9, sigma=args.sigma)
-            # _, _, _, h = heatmap.shape
-            # hmax = F.max_pool2d(heatmap,
-            #                     args.grid_size // 2 + 1,
-            #                     stride=1,
-            #                     padding=args.grid_size // 4)
-            # masked_heatmap = heatmap * (hmax == heatmap)
-            # # select top centers
-            # centers = torch.zeros((1, args.center_num, 2),
-            #                       dtype=torch.int32,
-            #                       device='cuda')
-            # center_scores, center_idxs = torch.topk(masked_heatmap.view(1, -1),
-            #                                         k=args.center_num,
-            #                                         dim=-1)
-            # centers[..., 0] = (center_idxs // h)
-            # centers[..., 1] = (center_idxs % h)
-            # centers = centers.squeeze()
-            # rect_gg = OurRectGraspGroup(centers=centers.cpu().numpy())
-            # print(centers.shape)
-            # plt.imshow(rgb.cpu().numpy().squeeze().transpose(2, 1, 0))
-            # plt.scatter(centers[:, 0].cpu().numpy() * 2,
-            #             centers[:, 1].cpu().numpy() * 2,
-            #             s=32,
-            #             c='red')
-            # plt.show()
 
             # get 2d time
             if batch_idx > 0:
@@ -344,13 +310,12 @@ def inference():
                 continue
 
             # seg local pcs
-            gg = GraspNetGraspGroup()
+            total_gg = GraspNetGraspGroup()
             # iteration different scale of width and offset
-            for rc in random_combination:
+            for gripper_width in gripper_widths:
                 # get patch
                 if args.patch_only or args.use_patchpc:
-                    rect_gg.depths = rc[1] * np.ones(
-                        rect_gg.size)  # choose rect_gg offset from {-20, 0, 20}
+                    rect_gg.depths = np.zeros(rect_gg.size)
                     # only need to convert to 3d centers
                     valid_local_centers, _ = center2dtopc(
                         [rect_gg],
@@ -360,11 +325,9 @@ def inference():
                         is_training=False)
                 # get local pc
                 else:
-                    rect_gg.depths = rc[1] * np.ones(
-                        rect_gg.size)  # choose rect_gg offset from {-20, 0, 20}
-                    random_grasp_widths = rc[0] * np.ones(
-                        rect_gg.size
-                    )  # choose rect_gg width from {0.08, 0.10, 0.12}
+                    rect_gg.depths = np.zeros(rect_gg.size)
+                    random_grasp_widths = gripper_width[0] * np.ones(
+                        rect_gg.size)
                     rect_ggs = [rect_gg]
                     pc_group, valid_local_centers, _, _, _, _ = data_process(
                         gtpcs if args.use_fullpc else points,
@@ -409,9 +372,8 @@ def inference():
                         intrinsics = get_camera_intrinsic()
                         fx = intrinsics[0, 0]
                         radius = torch.full((len(centers_t), ),
-                                            0.10,
+                                            gripper_width,
                                             device='cuda')
-                        # radius = 0.06 * torch.rand(len(centers_t), device='cuda') + 0.06
                         radius *= 2 * fx / valid_local_centers[
                             0][:, 2]  # in ori image
                         grid_idxs = grid_idxs * radius[:, None, None,
@@ -430,18 +392,6 @@ def inference():
                                                   grid_idxs,
                                                   mode='nearest',
                                                   align_corners=False)
-                    # from matplotlib import pyplot as plt
-                    # pp = local_patches.cpu().numpy().transpose(0, 2, 3, 1)
-                    # idx = random.randint(0, 40)
-                    # plt.subplot(131)
-                    # plt.imshow(rgbd.cpu().numpy().transpose(1, 2, 0)[..., :3])
-                    # plt.subplot(132)
-                    # plt.imshow(pp[idx, ..., :3])
-                    # plt.subplot(133)
-                    # plt.imshow(pp[idx, ..., -1])
-                    # plt.savefig('local_patch.png', dpi=400)
-                    # from time import sleep
-                    # sleep(1)
                     local_patches = local_patches.permute(0, 3, 2,
                                                           1).contiguous()
                 else:
@@ -457,6 +407,7 @@ def inference():
                     local_patches[..., 3:] -= mask * patch_centers
                     # grid size in real = 2 * augmented_width
                     # grid size in pixel = 2 * fx * augmented_width / center_depth
+                    # local_patches[..., 3:] /= args.anchor_w / 1e3 * gripper_width / 0.10
                     local_patches[..., 3:] /= args.anchor_w / 1e3
 
                 # get gamma and beta classification result
@@ -472,17 +423,13 @@ def inference():
                     _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
                         input_pcs, local_patches)
 
-                # vis activation maps
-                # feat_maps = features[-1]
-                # for i in range(len(feat_maps)):
-                #     f = feat_maps[i:i+1].mean(1, keepdim=True)
-                #     f = F.interpolate(f, (args.patch_size, args.patch_size),
-                #                       mode='bilinear')
-                #     plt.subplot(121)
-                #     plt.imshow(local_patches[i, ..., :3].cpu().numpy())
-                #     plt.subplot(122)
-                #     plt.imshow(f.cpu().numpy().squeeze(), cmap='jet')
-                #     plt.show()
+                if save_features:
+                    total_features.append(
+                        F.adaptive_avg_pool2d(
+                            features[-1], 1).flatten(1).detach().cpu().numpy())
+
+                if args.use_grl:
+                    pred, domain_cls = pred
 
                 theta_cls = theta_cls.sigmoid().clip(
                     eps, 1 - eps).detach().cpu().numpy().squeeze()
@@ -544,19 +491,17 @@ def inference():
                 gg.rotation_matrices = pred_gg.rotations
                 gg.translations = pred_gg.translations
                 gg.object_ids = np.full((len(pred_gg), ), -1)
+                total_gg.add(gg)
 
-            # gg = gg.nms(0.03, 30 / 180 * np.pi)
-            # gg = gg.sort_by_score()
+            # total_gg = total_gg.nms(0.03, 30 / 180 * np.pi)
+            # total_gg = total_gg.sort_by_score()
 
             if batch_idx > 0:
                 torch.cuda.synchronize()
                 time_nms += time() - start
 
-            log_str = f'{batch_idx // 256}:{batch_idx % 256}  pred 2d num: {rect_gg.size}'
-            log_str += f'\npred 6d num: {len(pred_6d_gg)}  nms: {len(gg)}'
-            # print(log_str)
-            sum_grasp_num += len(gg)
-            sum_grasp_width += gg.widths.sum()
+            sum_grasp_num += len(total_gg)
+            sum_grasp_width += total_gg.widths.sum()
             if batch_idx % 256 == 255:
                 sum_grasp_width /= sum_grasp_num
                 sum_grasp_num /= 256
@@ -576,9 +521,15 @@ def inference():
                                      str(batch_idx % 256).zfill(4) + '.npy')
             if not os.path.exists(save_dir):
                 os.makedirs(save_dir)
-            # if len(gg) > 50:
-            #     gg = gg[:50]
-            gg.save_npy(save_path)
+            # if len(total_gg) > 50:
+            #     total_gg = total_gg[:50]
+            total_gg.save_npy(save_path)
+
+    # save features for cka vis
+    if save_features:
+        total_features = np.concatenate(total_features, 0)
+        print(total_features.shape)
+        np.save('cka_novel_features_heat48@8xtest.npy', total_features)
 
     # time stat
     batch_idx -= 1
@@ -619,7 +570,6 @@ def evaluate(save_folder, multi_scale=False):
         res, ap, colli = ge.eval_scene_lr(args.dump_dir,
                                           args.scene_l,
                                           args.scene_r,
-                                          scale=scale,
                                           proc=args.num_workers)
         np.save(os.path.join(save_folder, f'temp_result.npy'), res)
         # get ap 0.8 and ap 0.4
