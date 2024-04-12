@@ -137,7 +137,7 @@ def pointcloud_filter(robot: RobotController, points_in_camera):
                               < 0.5)
     mask2 = torch.logical_and(points_in_base[:, 1] > 0.3, points_in_base[:, 1]
                               < 1.0)
-    mask3 = torch.logical_and(points_in_base[:, 2] > 0.05, points_in_base[:, 2]
+    mask3 = torch.logical_and(points_in_base[:, 2] > 0.01, points_in_base[:, 2]
                               < 1.0)
     mask = torch.logical_and(torch.logical_and(mask1, mask2), mask3)
     filtered_points = points_in_camera[mask][None]
@@ -167,11 +167,11 @@ def grasp_filter(robot: RobotController, gg):
     rotations = T_grasp_in_base[:, :3, :3]
     mask1 = np.logical_and(translations[:, 0] > -0.3, translations[:, 0] < 0.3)
     mask2 = np.logical_and(translations[:, 1] > 0.3, translations[:, 1] < 0.8)
-    mask3 = np.logical_and(translations[:, 2] > 0.05, translations[:, 2] < 1)
+    mask3 = np.logical_and(translations[:, 2] > 0.03, translations[:, 2] < 1)
     mask = np.logical_and(np.logical_and(mask1, mask2), mask3)
     # make grasp is not that parallel to desk
-    mask_parallel = np.logical_and(rotations[:, 2, 0] < -0.5, rotations[:, 1, 0]
-                                   > 0)
+    mask_parallel = np.logical_and(rotations[:, 2, 0] < 0.5, rotations[:, 1, 0]
+                                   > -0.5)
     mask = np.logical_and(mask, mask_parallel)
     print('grasp before filter ==', len(mask))
     print('grasp after filter ==', mask.sum())
@@ -456,8 +456,8 @@ def inference(view_points,
         pred_gg = grasp_filter(robot, pred_gg)
 
         # nms
-        mask = (pred_gg.scores > 0.3)
-        pred_gg = pred_gg[mask]
+        # mask = (pred_gg.scores > 0.3)
+        # pred_gg = pred_gg[mask]
         # pred_gg = pred_gg.nms(0.02 * args.anchor_w / 60, 60 * np.pi / 180)
         pred_gg = pred_gg.nms()
         return pred_gg
@@ -474,7 +474,7 @@ def trans_camera_to_base(robot: RobotController, T_pose_in_camera):
     return T_pose_in_base
 
 
-def execute(robot: RobotController, pred_gg, test_ind):
+def execute(robot: RobotController, pred_gg):
     T_pose_in_camera = np.zeros((4, 4))
     T_pose_in_camera[:3, :3] = pred_gg.rotations[0]
     T_pose_in_camera[:3, 3] = pred_gg.translations[0]
@@ -558,8 +558,8 @@ if __name__ == '__main__':
     robot = RobotController(a=0.8, v=0.8, planner='RRT')
     camera = RealsenseCamera()
     # set up visualizer
-    vis = o3d.visualization.Visualizer()
-    vis.create_window()
+    # vis = o3d.visualization.Visualizer()
+    # vis.create_window()
     test_ind = 0
     try:
         while True:
@@ -612,24 +612,25 @@ if __name__ == '__main__':
             vispc.colors = o3d.utility.Vector3dVector(rgb)
             top_grasp = pred_gg[0:1].to_open3d_geometry_list(scale=4.0)
             grasp_geo = pred_gg[1:].to_open3d_geometry_list()
+            o3d.visualization.draw_geometries([vispc] + top_grasp + grasp_geo)
             # update open3d visualizer
-            vis.clear_geometries()
-            vis.add_geometry(vispc)
-            vis.add_geometry(top_grasp[0])
-            for g in grasp_geo:
-                vis.add_geometry(g)
-            ctr = vis.get_view_control()
-            ctr.rotate(0, 925)
-            ctr.set_zoom(0.4)
-            vis.update_renderer()
-            vis.poll_events()
+            # vis.clear_geometries()
+            # vis.add_geometry(vispc)
+            # vis.add_geometry(top_grasp[0])
+            # for g in grasp_geo:
+            #     vis.add_geometry(g)
+            # ctr = vis.get_view_control()
+            # ctr.rotate(0, 925)
+            # ctr.set_zoom(0.4)
+            # vis.update_renderer()
+            # vis.poll_events()
 
             if len(pred_gg) == 0:
                 print('No grasp found!')
             else:
                 keyboard_input = input('execute? y/n: ')
                 if keyboard_input == 'y':
-                    execute(robot, pred_gg, test_ind)
+                    execute(robot, pred_gg)
                 else:
                     keyboard_input = input('continue? y/n: ')
                     if keyboard_input != 'y':
