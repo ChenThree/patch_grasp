@@ -179,10 +179,6 @@ class GraspDataset:
                     #TODO: ellipse gaussian
                     loc_map = draw_umich_gaussian(loc_map, cur_center,
                                                   self.sigma)
-        # plt.figure()
-        # plt.imshow(loc_map)
-        # plt.savefig('heatmap.png', dpi=200)
-        loc_map = cv2.GaussianBlur(loc_map, (35, 35), 0)
         return loc_map
 
     def get_anchor_map(self,
@@ -244,7 +240,7 @@ class GraspDataset:
                 theta = np.clip(rect_g.theta, -theta_range / 2 + 1e-8,
                                 theta_range / 2 - 1e-8)
                 g_pos, delta_theta = np.divmod(theta + theta_range / 2,
-                                            anchor_step)
+                                               anchor_step)
                 theta_offset = delta_theta / anchor_step - 0.5
                 # set, not add
                 g_pos = int(g_pos)
@@ -283,7 +279,7 @@ class GraspDataset:
                 theta = np.clip(rect_g.theta, -theta_range / 2 + 1e-8,
                                 theta_range / 2 - 1e-8)
                 g_pos, delta_theta = np.divmod(theta + theta_range / 2,
-                                            anchor_step)
+                                               anchor_step)
                 theta_offset = delta_theta / anchor_step - 0.5
                 # add, not set
                 g_pos = int(g_pos)
