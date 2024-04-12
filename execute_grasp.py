@@ -480,7 +480,8 @@ def execute(robot: RobotController, pred_gg):
     T_pose_in_camera[:3, 3] = pred_gg.translations[0]
     T_pose_in_camera[3, 3] = 1
 
-    print('current pose ==', robot.get_pose())
+    robot_pose = robot.get_pose()
+    print('current pose ==', robot_pose)
     print('grasp pose in camera ==\n', T_pose_in_camera)
 
     T_pose_in_base = trans_camera_to_base(robot, T_pose_in_camera)
@@ -494,9 +495,20 @@ def execute(robot: RobotController, pred_gg):
     print('euler ==', q_to_euler(matrix_to_q(T_pose_in_base[:3, :3])))
 
     pos = T_pose_in_base[:3, 3]
+    # symmetry
     q = matrix_to_q(T_pose_in_base[:3, :3])
+    q_sym = matrix_to_q(
+        T_pose_in_base[:3, :3] @ np.array([[-1, 0, 0], [0, -1, 0], [0, 0, 1]]))
     grasp_pose = np.hstack([pos, q])
-    robot.get_grasp(grasp_pose, force=80, need_confirm=False)
+    grasp_pose_sym = np.hstack([pos, q_sym])
+    dis = 1 - np.abs(np.dot(robot_pose[3:], grasp_pose[3:]))
+    dis_sym = 1 - np.abs(np.dot(robot_pose[3:], grasp_pose_sym[3:]))
+    print(robot_pose[3:], grasp_pose[3:])
+    print(dis, dis_sym)
+    if dis < dis_sym:
+        robot.get_grasp(grasp_pose, force=80, need_confirm=False)
+    else:
+        robot.get_grasp(grasp_pose_sym, force=80, need_confirm=False)
 
 
 if __name__ == '__main__':
