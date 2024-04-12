@@ -17,12 +17,12 @@ from dataset.pc_dataset_tools import (center2dtopc, data_process,
 from train_utils import *
 
 adaptive_patch = True
-use_objmask = True
+location = 'center'  # in ['center', 'heat', 'obj']
 with_pc = True
 # our gripper setting, all following hyperparameters should be changed in the same time
 gripper_width = 0.10  # make -1 < log(width) < 1
 anchor_z = 20.0  # set due to data set grasp pos distribution
-alpha = 0.02  # norm grasp space center range in meter
+alpha = 0.04  # norm grasp space center range in meter
 random_size = True  # (0.5, 1.5)
 beta = 0.10  # patch size (beta / 2, beta) in meter
 # larger -> larger perceptive region, samller -> better preserver regional features
@@ -81,13 +81,13 @@ parser.add_argument('--local-grasp-num', type=int, default=1000)
 parser.add_argument('--patch-size', type=int, default=64)
 
 # others
-mask_str = 'obj' if use_objmask else 'heat'
+mask_str = location
 adapt_str = '_adapt' if adaptive_patch else ''
 size_str = f'rand{beta}' if random_size else f'{beta}'
 dir_name = f'local_{camera}{adapt_str}_{mask_str}_{alpha}-{size_str}_512x64'
 parser.add_argument('--savedir',
                     type=str,
-                    default=f'/ssd2/grasp_group/{dir_name}',
+                    default=f'/data/grasp_group/{dir_name}',
                     help='Data saving directory')
 parser.add_argument('--logdir',
                     type=str,
@@ -108,7 +108,12 @@ if not os.path.exists(args.savedir):
 def random_select_centers(heatmap, center_num, thres=0.01):
     available_x, available_y = np.nonzero(heatmap > thres)
     available_centers = np.stack([available_x, available_y], axis=1)
-    idxs = random.sample(range(len(available_centers)), center_num)
+    if len(available_centers) > center_num:
+        idxs = random.sample(range(len(available_centers)), center_num)
+    else:
+        idxs = np.random.choice(len(available_centers),
+                                center_num,
+                                replace=True)
     return available_centers[idxs]
 
 
@@ -151,19 +156,20 @@ def process(epoch, train_data: torch.utils.data.DataLoader, args):
         gt_rect_gg.load_from_dict(grasp_label)
 
         # get centers from blurred gt heatmap or obj mask
-        if use_objmask:
+        if location == 'seg':
             gt_heatmap = cv2.imread(train_data.dataset.maskpath[batch_idx],
                                     cv2.IMREAD_UNCHANGED)
             gt_heatmap = (gt_heatmap > 0).T.astype(np.float32)
             gt_heatmap = cv2.resize(gt_heatmap, (args.input_h, args.input_w))
             gt_heatmap = gaussian_filter(gt_heatmap, sigma=args.sigma)
             # print(gt_heatmap.shape)
-        else:
+        elif location in ['heat', 'center']:
             gt_heatmap = anchor_data[1][0].cpu().numpy().squeeze()
 
         centers = random_select_centers(gt_heatmap,
                                         args.center_num,
                                         thres=args.thres)
+        # print((gt_heatmap > args.thres).sum())
         # plt.subplot(121)
         # plt.imshow(gt_heatmap.T > args.thres, cmap='jet')
         # plt.subplot(122)
@@ -381,23 +387,24 @@ def run():
     prepare_dataset_logger(args)
     logging.info('Loading Dataset...')
     sceneIds = list(range(args.scene_l, args.scene_r))
-    Dataset = GraspnetPointDataset(args.all_points_num,
-                                   args.dataset_path,
-                                   args.scene_path,
-                                   args.fullpc_path,
-                                   args.gtdepth_path,
-                                   args.local_data_path,
-                                   sceneIds,
-                                   sigma=args.sigma,
-                                   ratio=args.ratio,
-                                   anchor_k=args.anchor_k,
-                                   anchor_z=args.anchor_z,
-                                   anchor_w=args.anchor_w,
-                                   grasp_count=args.grasp_count,
-                                   output_size=(args.input_w, args.input_h),
-                                   min_dis=args.min_dis,
-                                   random_rotate=False,
-                                   random_zoom=False)
+    Dataset = GraspnetPointDataset(
+        args.all_points_num,
+        args.dataset_path,
+        args.scene_path,
+        args.fullpc_path,
+        args.gtdepth_path,
+        args.local_data_path,
+        sceneIds,
+        sigma=0 if location == 'center' else args.sigma,
+        min_dis=0 if location == 'center' else args.min_dis,
+        ratio=args.ratio,
+        anchor_k=args.anchor_k,
+        anchor_z=args.anchor_z,
+        anchor_w=args.anchor_w,
+        grasp_count=args.grasp_count,
+        output_size=(args.input_w, args.input_h),
+        random_rotate=False,
+        random_zoom=False)
     logging.info('Training size: {}'.format(len(Dataset)))
 
     g = torch.Generator()
