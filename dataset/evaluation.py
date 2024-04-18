@@ -343,7 +343,7 @@ def detect_6d_grasp_multi(thetas,
         pred_6d_gg = GraspGroup(translations=pred_grasp[:, :3],
                                 rotations=rotations,
                                 widths=pred_grasp[:, 6],
-                                depths=alpha * np.ones(pred_grasp.shape[0], ),
+                                depths=0.02 * np.ones(pred_grasp.shape[0], ),
                                 scores=pred_grasp[:, 7],
                                 heights=0.02 * np.ones(pred_grasp.shape[0], ))
     else:
