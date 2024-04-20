@@ -257,7 +257,7 @@ def inference():
     localnet.eval()
 
     time_2d, time_data, time_6d, time_colli, time_nms = 0, 0, 0, 0, 0
-    gripper_widths = np.array([0.10])
+    anchor_ws = np.array([40, 50, 60, 70, 80])
     batch_idx = -1
     sum_grasp_num = 0
     sum_grasp_width = 0
@@ -312,7 +312,7 @@ def inference():
             # seg local pcs
             total_gg = GraspNetGraspGroup()
             # iteration different scale of width and offset
-            for gripper_width in gripper_widths:
+            for anchor_w in anchor_ws:
                 # get patch
                 if args.patch_only or args.use_patchpc:
                     rect_gg.depths = np.zeros(rect_gg.size)
@@ -326,8 +326,7 @@ def inference():
                 # get local pc
                 else:
                     rect_gg.depths = np.zeros(rect_gg.size)
-                    random_grasp_widths = gripper_width[0] * np.ones(
-                        rect_gg.size)
+                    random_grasp_widths = anchor_w[0] * np.ones(rect_gg.size)
                     rect_ggs = [rect_gg]
                     pc_group, valid_local_centers, _, _, _, _ = data_process(
                         gtpcs if args.use_fullpc else points,
@@ -372,8 +371,9 @@ def inference():
                         intrinsics = get_camera_intrinsic()
                         fx = intrinsics[0, 0]
                         radius = torch.full((len(centers_t), ),
-                                            gripper_width,
+                                            0.10,
                                             device='cuda')
+                        radius *= anchor_w / args.anchor_w
                         radius *= 2 * fx / valid_local_centers[
                             0][:, 2]  # in ori image
                         grid_idxs = grid_idxs * radius[:, None, None,
@@ -407,8 +407,7 @@ def inference():
                     local_patches[..., 3:] -= mask * patch_centers
                     # grid size in real = 2 * augmented_width
                     # grid size in pixel = 2 * fx * augmented_width / center_depth
-                    # local_patches[..., 3:] /= args.anchor_w / 1e3 * gripper_width / 0.10
-                    local_patches[..., 3:] /= args.anchor_w / 1e3
+                    local_patches[..., 3:] /= anchor_w / 1e3
 
                 # get gamma and beta classification result
                 if args.patch_only:
@@ -441,7 +440,7 @@ def inference():
                 thetas, widths_6d = get_thetas_widths(theta_cls,
                                                       theta_offset,
                                                       width_reg,
-                                                      anchor_w=args.anchor_w,
+                                                      anchor_w=anchor_w,
                                                       rotation_num=1)
 
                 # detect 6d grasp from 2d output and 6d output
@@ -452,7 +451,7 @@ def inference():
                     offset,
                     valid_local_centers,
                     anchors,
-                    alpha=args.alpha,
+                    alpha=args.alpha * anchor_w / args.anchor_w,
                     k=args.local_k)
 
                 # pred_grasp = torch.from_numpy(pred_grasp).cuda()
