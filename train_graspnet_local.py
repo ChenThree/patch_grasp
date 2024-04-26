@@ -202,6 +202,9 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                 _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
                     pc_group, local_patches)
 
+            if args.use_grl:
+                pred, _ = pred
+
             # get nearest grasp labels
             gg_labels, _ = get_center_group_label(valid_local_centers,
                                                   all_grasp_labels,
@@ -346,12 +349,17 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
     localnet.train()
 
     # update grl coef
-    localnet.module.grl.alpha = torch.tensor(
-        2 / (1 + np.exp(-5.0 * epoch / args.epochs)) - 1,
-        dtype=torch.float32,
-        device='cuda',
-        requires_grad=False)
-    print('current alpha ==', localnet.module.grl.alpha.item())
+    # localnet.module.grl.alpha = torch.tensor(
+    #     2 / (1 + np.exp(-5.0 * epoch / args.epochs)) - 1,
+    #     dtype=torch.float32,
+    #     device='cuda',
+    #     requires_grad=False)
+    if hasattr(localnet.module, 'domain_cls'):
+        for para in localnet.module.parameters():
+            para.requires_grad_(False)
+        for para in localnet.module.domain_cls.parameters():
+            para.requires_grad_(True)
+        print('current alpha ==', localnet.module.grl.alpha.item())
 
     # rot and zoom for trainning
     # train_data.dataset.train()
@@ -363,6 +371,7 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
     sum_offset_loss = 0
     sum_theta_loss = 0
     sum_domain_loss = 0
+    sum_acc = 0
     sum_theta_loss_d = {'reg_loss': 0, 'cls_loss': 0, 'width_loss': 0}
 
     # for anchor shift
@@ -547,6 +556,7 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
         sum_offset_loss += offset_loss.item()
         if args.use_grl:
             sum_domain_loss += domain_loss.item()
+            sum_acc += acc.item()
         for key in theta_losses:
             sum_theta_loss_d[key] += theta_losses[key].item()
 
@@ -572,6 +582,7 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
             if args.use_grl:
                 logging.info(
                     f'domain_loss: {sum_domain_loss / log_batch_cnt:.4f}')
+                logging.info(f'domain_cls_acc: {sum_acc / log_batch_cnt:.4f}')
             logging.info(
                 f'valid center == {valid_center_num / total_center_num:.2f}')
             # reset loss stat
@@ -581,6 +592,7 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
             sum_theta_loss = 0
             sum_theta_loss_d = {'reg_loss': 0, 'cls_loss': 0, 'width_loss': 0}
             sum_domain_loss = 0
+            sum_acc = 0
 
         # train result update
         results['loss'] += theta_loss.item()
@@ -710,19 +722,24 @@ def run():
     logging.info(f'localnet paras == {localnet_params}')
 
     # load checkpoint and anchors
-    shift_epoch = 5
+    if args.checkpoint is not None:
+        ckpt = torch.load(args.checkpoint)
+        # localnet.load_state_dict(ckpt['local'], strict=False)
+        # logging.info('Loaded 6d checkpoint!')
+    # load saved anchors or running anchor shifting
     basic_ranges = torch.linspace(-1, 1, args.anchor_num + 1).cuda()
     basic_anchors = (basic_ranges[1:] + basic_ranges[:-1]) / 2
     anchors = {'gamma': basic_anchors, 'beta': basic_anchors}
-    if args.checkpoint is not None:
-        ckpt = torch.load(args.checkpoint)
-        assert 'gamma' in ckpt and len(ckpt['gamma']) == args.anchor_num
-        anchors['gamma'] = ckpt['gamma']
-        anchors['beta'] = ckpt['beta']
+    if args.anchor_shift:
+        shift_epoch = 5
+        if args.checkpoint is not None:
+            assert 'gamma' in ckpt and len(ckpt['gamma']) == args.anchor_num
+            anchors['gamma'] = ckpt['gamma']
+            anchors['beta'] = ckpt['beta']
+            shift_epoch = 0
+            logging.info('Using saved anchors')
+    else:
         shift_epoch = 0
-        logging.info('Using saved anchors')
-        # localnet.load_state_dict(ckpt['local'])
-        # logging.info('Loaded 6d checkpoint!')
     # load hggd checkpoint
     if args.hggd_checkpoint is not None:
         ckpt = torch.load(args.hggd_checkpoint)

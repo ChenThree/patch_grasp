@@ -21,6 +21,8 @@ from .mixer import MLPMixer, Permutator
 from .ml_decoder import GroupFC, MLDecoder
 from .pointmlp import Model as PointMLP
 from .pointnet import PointNetfeat
+from .pointnn import Point_NN
+from .pointpn import Point_PN
 from .pos_encode import PosE_Initial
 from .repsurf import RepSurf
 from .resnet import BasicBlock, BottleNeck, HGGDResNet, RepSurfResNet, ResNet, CoordResNet
@@ -144,6 +146,21 @@ class PointMultiGraspNet(nn.Module):
                                          z_pool=True)
             minfcnn_params = sum(p.numel() for p in self.minfcnn.parameters())
             logging.info(f'minfcnn paras == {minfcnn_params}')
+        elif mode == 'pointpn':
+            embed_dim = embed_dim * 3
+            dim_expansion = [2, 2, 2, 1]
+            point_feat_dim = embed_dim * np.prod(dim_expansion)
+            self.pointpn = Point_PN(in_channels=self.in_dim,
+                                    input_points=points,
+                                    num_stages=4,
+                                    embed_dim=embed_dim,
+                                    k_neighbors=16,
+                                    beta=100,
+                                    alpha=1000,
+                                    LGA_block=[2, 1, 1, 1],
+                                    dim_expansion=dim_expansion)
+            pointpn_params = sum(p.numel() for p in self.pointpn.parameters())
+            logging.info(f'pointpn paras == {pointpn_params}')
         else:
             raise RuntimeError('Network mode {mode} not found!')
 
@@ -220,6 +237,10 @@ class PointMultiGraspNet(nn.Module):
                                         coordinates=points,
                                         device='cuda')
             features = self.minfcnn(mink_input, return_maps=False).F
+        elif self.mode == 'pointpn':
+            features = self.pointpn(
+                points.transpose(1, 2).contiguous(), points[...,
+                                                            3:].contiguous())
 
         f = self.feature_project(features)
 
@@ -546,7 +567,8 @@ class PatchMultiGraspNet(nn.Module):
         f = self.pool_layer(f).flatten(1)
         # grl domain classifier
         if self.use_grl:
-            domain_cls = self.domain_cls(self.grl(f))
+            domain_cls = self.domain_cls(f)
+            # domain_cls = self.domain_cls(self.grl(f))
 
         # get theta, theta_offset and width
         theta_cls = self.theta_cls(f)
