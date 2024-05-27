@@ -47,7 +47,8 @@ class GraspnetAnchorDataset(GraspDataset):
                  include_rgb=True,
                  include_depth=True,
                  noise=0,
-                 aug=True):
+                 aug=False,
+                 view_num=256):
         logging.info('Using Graspnet dataset')
         # basic attributes
         self.trainning = True
@@ -61,6 +62,7 @@ class GraspnetAnchorDataset(GraspDataset):
         self.random_zoom = random_zoom
         self.include_rgb = include_rgb
         self.include_depth = include_depth
+        self.viewnum = view_num
         # anchor size
         self.ratio = ratio
         self.min_dis = min_dis
@@ -100,7 +102,7 @@ class GraspnetAnchorDataset(GraspDataset):
             self.alignmatpath.append(
                 os.path.join(graspnetroot, 'scenes', x, camera,
                              'cam0_wrt_table.npy'))
-            for img_num in range(256):
+            for img_num in range(self.viewnum):
                 self.colorpath.append(
                     os.path.join(graspnetroot, 'scenes', x, camera, 'rgb',
                                  str(img_num).zfill(4) + '.png'))
@@ -114,7 +116,7 @@ class GraspnetAnchorDataset(GraspDataset):
                 self.frameid.append(img_num)
 
         for x in tqdm(self.sceneIds_str, desc='Loading 6d grasp label path...'):
-            for ann_num in range(256):
+            for ann_num in range(self.viewnum):
                 self.grasppath.append(
                     os.path.join(labelroot, '6d_dataset', x, 'grasp_labels',
                                  '{}_view.npz'.format(ann_num)))
@@ -129,9 +131,9 @@ class GraspnetPointDataset(GraspnetAnchorDataset):
         self.helper = PointCloudHelper(self.all_points_num)
 
     def get_camera_pose(self, index):
-        camera_pose = np.load(self.cameraposepath[index // 256])
-        align_mat = np.load(self.alignmatpath[index // 256])
-        return align_mat @ camera_pose[index % 256]
+        camera_pose = np.load(self.cameraposepath[index // self.viewnum])
+        align_mat = np.load(self.alignmatpath[index // self.viewnum])
+        return align_mat @ camera_pose[index % self.viewnum]
 
     def __getitem__(self, index):
         # get anchor data
@@ -141,8 +143,8 @@ class GraspnetPointDataset(GraspnetAnchorDataset):
         rgb = self.cur_rgb.astype(np.float32) / 255.0
         depth = self.cur_depth.astype(np.float32)
 
-        cur_scene = self.sceneIds[0] + index // 256
-        cur_ann = index % 256
+        cur_scene = self.sceneIds[0] + index // self.viewnum
+        cur_ann = index % self.viewnum
         # get gt_pcs
         camera_pose = self.get_camera_pose(index)
         fullpc = np.load(
@@ -175,7 +177,7 @@ class GraspnetLocalDataset(GraspnetAnchorDataset):
         self.collisionpath = []
 
         for x in tqdm(self.sceneIds_str, desc='Loading local data path...'):
-            for img_num in range(256):
+            for img_num in range(self.viewnum):
                 self.localdatapath.append(
                     os.path.join(self.local_data_path, x,
                                  str(img_num) + '.npz'))
