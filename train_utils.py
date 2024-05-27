@@ -225,6 +225,10 @@ def parse_args():
                         action='store_true',
                         help='whether to use adaptive local patch grid size')
     parser.add_argument(
+        '--anchor-shift',
+        action='store_true',
+        help='whether to use anchor shifting to get nonuniform anchors')
+    parser.add_argument(
         '--norm-space',
         action='store_true',
         help='whether to use normalized space to get grasp width')
