@@ -8,9 +8,9 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import torchsparse
+# import torchsparse
 from pytorch3d.ops import knn_points
-from torchsparse.utils.quantize import sparse_quantize
+# from torchsparse.utils.quantize import sparse_quantize
 import e2cnn.nn as enn
 from e2cnn import gspaces
 
@@ -320,12 +320,14 @@ class PatchMultiGraspNet(nn.Module):
             blocks_dict = {
                 'tiny': BasicBlock,
                 'small': BasicBlock,
+                'small-bottleneck': BottleNeck,
                 'base': BottleNeck,
                 'large': BottleNeck
             }
             num_blocks_dict = {
                 'tiny': [1, 1, 1, 1],
                 'small': [2, 2, 2, 2],
+                'small-bottleneck': [2, 2, 2, 2],
                 'base': [3, 3, 9, 3],
                 'large': [3, 3, 27, 3]
             }
