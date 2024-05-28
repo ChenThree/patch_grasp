@@ -101,6 +101,43 @@ class BottleNeck(nn.Module):
                                           self.shortcut(x))
 
 
+class ChannelAttention(nn.Module):
+
+    def __init__(self, in_planes, ratio=16):
+        super(ChannelAttention, self).__init__()
+        self.avg_pool = nn.AdaptiveAvgPool2d(1)
+        self.max_pool = nn.AdaptiveMaxPool2d(1)
+
+        self.fc = nn.Sequential(
+            nn.Conv2d(in_planes, in_planes // ratio, 1, bias=False),
+            nn.LeakyReLU(True),
+            nn.Conv2d(in_planes // ratio, in_planes, 1, bias=False))
+
+    def forward(self, x):
+        avg_out = self.fc(self.avg_pool(x))
+        max_out = self.fc(self.max_pool(x))
+        return torch.sigmoid(avg_out + max_out)
+
+
+class SpatialAttention(nn.Module):
+
+    def __init__(self, kernel_size=7):
+        super(SpatialAttention, self).__init__()
+
+        self.conv1 = nn.Conv2d(2,
+                               1,
+                               kernel_size,
+                               padding=(kernel_size - 1) // 2,
+                               bias=False)
+
+    def forward(self, x):
+        avg_out = torch.mean(x, dim=1, keepdim=True)
+        max_out, _ = torch.max(x, dim=1, keepdim=True)
+        x = torch.cat([avg_out, max_out], dim=1)
+        x = self.conv1(x)
+        return torch.sigmoid(x)
+
+
 # resnet for hggd
 class HGGDResNet(nn.Module):
 
@@ -219,14 +256,18 @@ class CoordResNet(nn.Module):
                  num_planes,
                  num_blocks,
                  dedifferential=True,
-                 gated=True):
+                 gated=True,
+                 cbam=False):
         super().__init__()
         self.dedifferential = dedifferential
         self.gated = gated
+        self.cbam = cbam
         # mul 4 for BottleNeck to get the same dim as BasicBlock
         self.in_channels = num_planes[
             0] * 4 if block is BottleNeck else num_planes[0]
         self.conv_blocks = nn.ModuleList()
+        if cbam:
+            self.att_blocks = nn.ModuleList()
         if dedifferential:
             self.de_blocks = nn.ModuleList()
             self.de_blocks_coord = nn.ModuleList()
@@ -287,6 +328,12 @@ class CoordResNet(nn.Module):
                 self.in_channels += 3
                 self.conv_blocks.append(
                     self._make_layer(block, num_planes[i], num_blocks[i], 2))
+            if cbam:
+                self.att_blocks.append(
+                    nn.ModuleList([
+                        ChannelAttention(self.in_channels),
+                        SpatialAttention(kernel_size=5)
+                    ]))
 
     def _make_layer(self, block, out_channels, num_block, stride):
         strides = [stride] + [1] * (num_block - 1)
@@ -320,6 +367,10 @@ class CoordResNet(nn.Module):
             else:
                 x = torch.cat([x, coord], 1)
                 x = self.conv_blocks[i](x)
+            # channel and spatial attention
+            if self.cbam:
+                x = self.att_blocks[i][0](x) * x
+                x = self.att_blocks[i][1](x) * x
             outs.append(x)
         return outs
 
