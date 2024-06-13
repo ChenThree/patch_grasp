@@ -272,7 +272,6 @@ class PatchMultiGraspNet(nn.Module):
                  model_type='small',
                  xyz_mode=None,
                  use_info=False,
-                 use_grl=False,
                  pool='avg'):
         super().__init__()
         self.anchor_w = anchor_w
@@ -283,7 +282,6 @@ class PatchMultiGraspNet(nn.Module):
         self.xyz_mode = mode
         self.anchor_upsample = anchor_upsample
         self.use_info = use_info
-        self.use_grl = use_grl
         self.pool = pool
         assert pool in ['avg', 'max', 'linear']
 
@@ -453,13 +451,6 @@ class PatchMultiGraspNet(nn.Module):
             self.pool_layer = nn.Conv2d(feat_dim, feat_dim, 4, 1, 0)
 
         info_dim, neck_dim = 2, 256
-        # gradient reveral layer
-        if use_grl:
-            self.grl = GradientReversal(alpha=0.0)
-            self.domain_cls = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
-                                            nn.Dropout(dropout_p),
-                                            nn.Linear(neck_dim, 100))
-
         # heads
         if mode == 'e2cnncoordresnet':
             r2_act = gspaces.Rot2dOnR2(N=N)
@@ -499,18 +490,31 @@ class PatchMultiGraspNet(nn.Module):
                                        nn.Dropout(dropout_p),
                                        nn.Linear(neck_dim, theta_k_cls))
 
-        if self.use_info:
-            self.info_layer = LinearLNReLU(info_dim, 32)
-            self.feat_layer = ResMLP(feat_dim + 32, feat_dim)
-
         if self.anchor_upsample:
-            self.anchor_cls = nn.ModuleList(LinearLNReLU(feat_dim, neck_dim),
-                                            nn.Dropout(dropout_p),
-                                            nn.Linear(neck_dim, k_cls))
-            self.offset_reg = nn.ModuleList(LinearLNReLU(feat_dim, neck_dim),
-                                            nn.Dropout(dropout_p),
-                                            nn.Linear(neck_dim, k_cls * 3))
+            # grasp detection as super resolution
+            cur_dim = feat_dim
+            self.anchor_upsample_layers = nn.ModuleList()
+            for i in range(int(np.log2(np.sqrt(k_cls))) - 2):
+                conv_block = blocks_dict[model_type](
+                    in_channels=cur_dim,
+                    out_channels=cur_dim // 2 //
+                    blocks_dict[model_type].expansion)
+                up_block = nn.UpsamplingBilinear2d(scale_factor=2)
+                self.anchor_upsample_layers.append(
+                    nn.Sequential(up_block, conv_block))
+                cur_dim //= 2
+            self.anchor_cls = nn.Sequential(
+                nn.Conv2d(cur_dim, neck_dim, 3, 1, 1, bias=False),
+                nn.BatchNorm2d(neck_dim), nn.LeakyReLU(True),
+                nn.Conv2d(neck_dim, 1, 1))
+            self.offset_reg = nn.Sequential(
+                nn.Conv2d(cur_dim, neck_dim, 3, 1, 1, bias=False),
+                nn.BatchNorm2d(neck_dim), nn.LeakyReLU(True),
+                nn.Conv2d(neck_dim, 3, 1))
         else:
+            if self.use_info:
+                self.info_layer = LinearLNReLU(info_dim, 32)
+                self.feat_layer = ResMLP(feat_dim + 32, feat_dim)
             self.anchor_cls = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
                                             nn.Dropout(dropout_p),
                                             nn.Linear(neck_dim, k_cls))
@@ -573,35 +577,32 @@ class PatchMultiGraspNet(nn.Module):
             return features, pred, offset, theta_cls, theta_offset, width_reg
 
         if isinstance(features, list):
-            f = features[-1]
+            feat_map = features[-1]
         else:
-            f = features
+            feat_map = features
         # pooling features
-        f = self.pool_layer(f).flatten(1)
-        # grl domain classifier
-        if self.use_grl:
-            domain_cls = self.domain_cls(f)
-            # domain_cls = self.domain_cls(self.grl(f))
+        f = self.pool_layer(feat_map).flatten(1)
 
         # get theta, theta_offset and width
         theta_cls = self.theta_cls(f)
         theta_offset = self.theta_offset(f)
         width_reg = self.width_reg(f)
-        # get anchors, offset and z_offset
-        if self.use_info:
-            info = get_grasp_infos(theta_cls, theta_offset, width_reg)
-            info = self.info_layer(info)
-            f = self.feat_layer(f, torch.cat([f, info], 1))
-        if self.anchor_upsample:
-            pred = self.anchor_cls(f)
-            offset = self.offset_reg(f).view(-1, self.k_cls, 3)
-        else:
-            pred = self.anchor_cls(f)
-            offset = self.offset_reg(f).view(-1, self.k_cls, 3)
 
-        if self.use_grl:
-            return features, (
-                pred, domain_cls), offset, theta_cls, theta_offset, width_reg
+        if self.anchor_upsample:
+            # super resolution
+            for i, block in enumerate(self.anchor_upsample_layers):
+                feat_map = features[-(i + 2)] + block(feat_map)
+            pred = self.anchor_cls(feat_map).flatten(1)
+            offset = self.offset_reg(feat_map).permute(0, 2, 3, 1).reshape(
+                -1, self.k_cls, 3)
+        else:
+            # get anchors, offset and z_offset
+            if self.use_info:
+                info = get_grasp_infos(theta_cls, theta_offset, width_reg)
+                info = self.info_layer(info)
+                f = self.feat_layer(f, torch.cat([f, info], 1))
+            pred = self.anchor_cls(f)
+            offset = self.offset_reg(f).view(-1, self.k_cls, 3)
         return features, pred, offset, theta_cls, theta_offset, width_reg
 
 
