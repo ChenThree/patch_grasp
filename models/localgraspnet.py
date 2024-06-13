@@ -266,6 +266,7 @@ class PatchMultiGraspNet(nn.Module):
                  theta_k_cls=6,
                  feat_dim=256,
                  anchor_w=100.0,
+                 anchor_upsample=False,
                  dropout_p=0.2,
                  mode='mobilenet',
                  model_type='small',
@@ -280,6 +281,7 @@ class PatchMultiGraspNet(nn.Module):
         self.dropout_p = dropout_p
         self.mode = mode
         self.xyz_mode = mode
+        self.anchor_upsample = anchor_upsample
         self.use_info = use_info
         self.use_grl = use_grl
         self.pool = pool
@@ -500,12 +502,21 @@ class PatchMultiGraspNet(nn.Module):
         if self.use_info:
             self.info_layer = LinearLNReLU(info_dim, 32)
             self.feat_layer = ResMLP(feat_dim + 32, feat_dim)
-        self.anchor_cls = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
-                                        nn.Dropout(dropout_p),
-                                        nn.Linear(neck_dim, k_cls))
-        self.offset_reg = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
-                                        nn.Dropout(dropout_p),
-                                        nn.Linear(neck_dim, k_cls * 3))
+
+        if self.anchor_upsample:
+            self.anchor_cls = nn.ModuleList(LinearLNReLU(feat_dim, neck_dim),
+                                            nn.Dropout(dropout_p),
+                                            nn.Linear(neck_dim, k_cls))
+            self.offset_reg = nn.ModuleList(LinearLNReLU(feat_dim, neck_dim),
+                                            nn.Dropout(dropout_p),
+                                            nn.Linear(neck_dim, k_cls * 3))
+        else:
+            self.anchor_cls = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
+                                            nn.Dropout(dropout_p),
+                                            nn.Linear(neck_dim, k_cls))
+            self.offset_reg = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
+                                            nn.Dropout(dropout_p),
+                                            nn.Linear(neck_dim, k_cls * 3))
 
         # init weights
         for m in self.modules():
@@ -581,8 +592,12 @@ class PatchMultiGraspNet(nn.Module):
             info = get_grasp_infos(theta_cls, theta_offset, width_reg)
             info = self.info_layer(info)
             f = self.feat_layer(f, torch.cat([f, info], 1))
-        pred = self.anchor_cls(f)
-        offset = self.offset_reg(f).view(-1, self.k_cls, 3)
+        if self.anchor_upsample:
+            pred = self.anchor_cls(f)
+            offset = self.offset_reg(f).view(-1, self.k_cls, 3)
+        else:
+            pred = self.anchor_cls(f)
+            offset = self.offset_reg(f).view(-1, self.k_cls, 3)
 
         if self.use_grl:
             return features, (

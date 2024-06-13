@@ -17,6 +17,7 @@ from torchsummary import summary
 
 from customgraspnetAPI import Grasp, GraspGroup, GraspNetEval
 from dataset.collision_detector import ModelFreeCollisionDetector
+from dataset.config import get_camera_intrinsic
 from dataset.evaluation import anchor_output_process
 from models.losses import compute_theta_width_loss
 
@@ -61,12 +62,12 @@ def parse_args():
                         help='Down sample ratio')
     parser.add_argument('--anchor-w-hggd',
                         type=float,
-                        default=75.0,
-                        help='The default width of the anchor boxes')
+                        default=0.06,
+                        help='The default width (in meter) of the anchor boxes')
     parser.add_argument('--grid-size',
-                        type=int,
-                        default=12,
-                        help='2D center select grid size')
+                        type=float,
+                        default=0.01,
+                        help='2D center select grid size (in meter)')
     parser.add_argument('--use-local-max',
                         action='store_true',
                         help='Whether use local max to detect 2d grasp')
@@ -74,10 +75,11 @@ def parse_args():
                         type=int,
                         default=10,
                         help='Gaussian kernel sigma')
-    parser.add_argument('--min-dis',
-                        type=int,
-                        default=12,
-                        help='Gaussian kernel min dis in label heatmap')
+    parser.add_argument(
+        '--min-dis',
+        type=float,
+        default=0.01,
+        help='Gaussian kernel min dis in label heatmap (in meter)')
 
     # net
     parser.add_argument('--mode',
@@ -229,6 +231,10 @@ def parse_args():
         action='store_true',
         help='whether to use anchor shifting to get nonuniform anchors')
     parser.add_argument(
+        '--anchor-upsample',
+        action='store_true',
+        help='whether to use anchor upsample to get coarse2fine anchors')
+    parser.add_argument(
         '--norm-space',
         action='store_true',
         help='whether to use normalized space to get grasp width')
@@ -290,6 +296,20 @@ def parse_args():
                         help='Random seed')
 
     args = parser.parse_args()
+
+    # camera-invariant args
+    # assume z == 0.4 m
+    z = 0.4
+    fx = get_camera_intrinsic()[0, 0]
+    scale_x = 1280 // args.input_w
+    args.anchor_w_hggd = np.ceil(args.anchor_w_hggd * fx / z / scale_x)
+    args.grid_size = np.ceil(args.grid_size * fx / z / scale_x)
+    args.min_dis = np.ceil(args.min_dis * fx / z / scale_x)
+    # adjust to mask, w % 5 == 0, grid_size is int
+    args.grid_size = int(args.grid_size)
+    args.min_dis = int(args.min_dis)
+    args.anchor_w_hggd = (args.anchor_w_hggd // 5 + 1) * 5
+    print(args.grid_size, args.min_dis, args.anchor_w_hggd)
     return args
 
 

@@ -694,6 +694,7 @@ def run():
                                       theta_k_cls=6,
                                       feat_dim=args.embed_dim,
                                       anchor_w=args.anchor_w,
+                                      anchor_upsample=args.anchor_upsample,
                                       mode=args.mode,
                                       model_type=args.model_type,
                                       xyz_mode=args.xyz_mode,

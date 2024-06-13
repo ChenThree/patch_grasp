@@ -232,10 +232,9 @@ class MobileNetV2(nn.Module):
     def __init__(self,
                  in_dim=3,
                  feat_dim=512,
-                 width_mul=1.0,
                  block=InvertedResidual,
                  dedifferential=True,
-                 **kwargs):
+                 width_mul=1.0):
         """MobileNet V2 main class.
 
         Args:
@@ -251,13 +250,13 @@ class MobileNetV2(nn.Module):
 
         inverted_residual_setting = [
             # t, c, n, s, h_w
-            [1, 16, 1, 1, 64],
-            [6, 24, 2, 2, 32],
-            [6, 32, 3, 2, 16],
-            [6, 64, 4, 2, 8],
-            [6, 96, 3, 1, 8],
-            [6, 160, 3, 2, 4],
-            [6, 320, 1, 1, 4]
+            [1, int(16 * width_mul), 1, 1, 64],
+            [6, int(24 * width_mul), 2, 2, 32],
+            [6, int(32 * width_mul), 3, 2, 16],
+            [6, int(64 * width_mul), 4, 2, 8],
+            [6, int(96 * width_mul), 3, 1, 8],
+            [6, int(160 * width_mul), 3, 2, 4],
+            [6, int(320 * width_mul), 1, 1, 4]
         ]
 
         self.features = nn.Sequential()
