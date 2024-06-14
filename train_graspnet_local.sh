@@ -1,5 +1,5 @@
-CUDA_VISIBLE_DEVICES=1 python train_graspnet_local.py \
---world-size 1 \
+CUDA_VISIBLE_DEVICES=7 python train_graspnet_local.py \
+--world-size 2 \
 --rank 0 \
 --batch-size 4 \
 --center-num 128 \
@@ -32,11 +32,11 @@ CUDA_VISIBLE_DEVICES=1 python train_graspnet_local.py \
 --grasp-count 5000 \
 --save-freq 1 \
 --optim 'adamw' \
---dataset-path '/ssd/grasp_group/6dto2drefine_realsense_dense' \
---scene-path '/ssd/grasp_group/graspnet' \
---fullpc-path '/ssd/grasp_group/graspnet_fullpc' \
---gtdepth-path '/ssd/grasp_group/graspnet_fullpc_singleview_realsense' \
---local-data-path '/ssd/grasp_group/local_realsense_adapt_obj_0.02-rand0.1_512x64' \
+--dataset-path '/ssd2/grasp_group/6dto2drefine_realsense_dense' \
+--scene-path '/ssd1/grasp_group/graspnet' \
+--fullpc-path '/ssd1/grasp_group/graspnet_fullpc' \
+--gtdepth-path '/ssd2/grasp_group/graspnet_fullpc_singleview_realsense' \
+--local-data-path '/ssd2/grasp_group/local_realsense_adapt_obj_0.02-rand0.1_512x64' \
 --description 'graspnet_adapt_norm_resnet-small-bottleneck128_rand_upsample16_realsense' \
 --hggd-checkpoint './logs/checkpoint/graspnet_hggd_realsense'
 # --checkpoint './logs/230913_152306_graspnet_pointmlp_realsense/epoch_11_acc_0.911_cover_0.752'

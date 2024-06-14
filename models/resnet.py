@@ -22,22 +22,22 @@ class BasicBlock(nn.Module):
     #to distinct
     expansion = 1
 
-    def __init__(self, in_channels, out_channels, stride=1):
+    def __init__(self, in_channels, out_channels, stride=1, kernel_size=3):
         super().__init__()
 
         #residual function
         self.residual_function = nn.Sequential(
             nn.Conv2d(in_channels,
                       out_channels,
-                      kernel_size=3,
+                      kernel_size=kernel_size,
                       stride=stride,
-                      padding=1,
+                      padding=(kernel_size - 1) // 2,
                       bias=False), nn.BatchNorm2d(out_channels),
             nn.LeakyReLU(inplace=True),
             nn.Conv2d(out_channels,
                       out_channels * BasicBlock.expansion,
-                      kernel_size=3,
-                      padding=1,
+                      kernel_size=kernel_size,
+                      padding=(kernel_size - 1) // 2,
                       bias=False),
             nn.BatchNorm2d(out_channels * BasicBlock.expansion))
 
@@ -64,7 +64,7 @@ class BottleNeck(nn.Module):
     """Residual block for resnet over 50 layers."""
     expansion = 4
 
-    def __init__(self, in_channels, out_channels, stride=1):
+    def __init__(self, in_channels, out_channels, stride=1, kernel_size=3):
         super().__init__()
         self.residual_function = nn.Sequential(
             nn.Conv2d(in_channels, out_channels, kernel_size=1, bias=False),
@@ -73,8 +73,8 @@ class BottleNeck(nn.Module):
             nn.Conv2d(out_channels,
                       out_channels,
                       stride=stride,
-                      kernel_size=3,
-                      padding=1,
+                      kernel_size=kernel_size,
+                      padding=(kernel_size - 1) // 2,
                       bias=False),
             nn.BatchNorm2d(out_channels),
             nn.LeakyReLU(inplace=True),

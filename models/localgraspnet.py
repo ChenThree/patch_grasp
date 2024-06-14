@@ -495,22 +495,16 @@ class PatchMultiGraspNet(nn.Module):
             cur_dim = feat_dim
             self.anchor_upsample_layers = nn.ModuleList()
             for i in range(int(np.log2(np.sqrt(k_cls))) - 2):
+                # using pixel shuffle
+                out_channels = 2**2 * (cur_dim // 2)
                 conv_block = blocks_dict[model_type](
                     in_channels=cur_dim,
-                    out_channels=cur_dim // 2 //
+                    out_channels=out_channels //
                     blocks_dict[model_type].expansion)
-                up_block = nn.UpsamplingBilinear2d(scale_factor=2)
-                self.anchor_upsample_layers.append(
-                    nn.Sequential(up_block, conv_block))
+                self.anchor_upsample_layers.append(nn.Sequential(conv_block))
                 cur_dim //= 2
-            self.anchor_cls = nn.Sequential(
-                nn.Conv2d(cur_dim, neck_dim, 3, 1, 1, bias=False),
-                nn.BatchNorm2d(neck_dim), nn.LeakyReLU(True),
-                nn.Conv2d(neck_dim, 1, 1))
-            self.offset_reg = nn.Sequential(
-                nn.Conv2d(cur_dim, neck_dim, 3, 1, 1, bias=False),
-                nn.BatchNorm2d(neck_dim), nn.LeakyReLU(True),
-                nn.Conv2d(neck_dim, 3, 1))
+            self.anchor_cls = nn.Conv2d(cur_dim, 1, 1)
+            self.offset_reg = nn.Conv2d(cur_dim, 3, 1)
         else:
             if self.use_info:
                 self.info_layer = LinearLNReLU(info_dim, 32)
@@ -591,7 +585,9 @@ class PatchMultiGraspNet(nn.Module):
         if self.anchor_upsample:
             # super resolution
             for i, block in enumerate(self.anchor_upsample_layers):
-                feat_map = features[-(i + 2)] + block(feat_map)
+                # feat_map = features[-(i + 2)] + block(feat_map)
+                feat_map = block(feat_map)
+                feat_map = F.pixel_shuffle(feat_map, 2)
             pred = self.anchor_cls(feat_map).flatten(1)
             offset = self.offset_reg(feat_map).permute(0, 2, 3, 1).reshape(
                 -1, self.k_cls, 3)
