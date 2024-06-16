@@ -66,10 +66,10 @@ parser.add_argument('--input-w', type=int, default=640)
 parser.add_argument('--sigma', type=int, default=10)
 parser.add_argument('--ratio', type=int, default=8)
 parser.add_argument('--anchor-k', type=int, default=6)
-parser.add_argument('--anchor-w-hggd', type=float, default=75.0)
+parser.add_argument('--anchor-w-hggd', type=float, default=0.06)
 parser.add_argument('--anchor-z', type=float, default=20.0)
-parser.add_argument('--min-dis', type=int, default=12)
-parser.add_argument('--grid-size', type=int, default=12)
+parser.add_argument('--min-dis', type=float, default=0.01)
+parser.add_argument('--grid-size', type=float, default=0.01)
 parser.add_argument('--loc-a', type=float, default=1)
 parser.add_argument('--reg-b', type=float, default=5)
 parser.add_argument('--cls-c', type=float, default=1)
@@ -90,7 +90,6 @@ parser.add_argument('--xyz-mode',
 parser.add_argument('--embed-dim', type=int)
 parser.add_argument('--use-fullpc', action='store_true')
 parser.add_argument('--use-patchpc', action='store_true')
-parser.add_argument('--use-grl', action='store_true')
 parser.add_argument('--use-info',
                     action='store_true',
                     help='wheter use patch-pc to train')
@@ -114,6 +113,10 @@ parser.add_argument('--adaptive-patch',
 parser.add_argument('--norm-space',
                     action='store_true',
                     help='whether to use normalized space to get grasp width')
+parser.add_argument(
+    '--anchor-upsample',
+    action='store_true',
+    help='whether to use anchor upsample to get coarse2fine anchors')
 parser.add_argument('--alpha',
                     type=float,
                     default=0.02,
@@ -153,6 +156,20 @@ parser.add_argument('--description',
                     help='Logging description')
 
 args = parser.parse_args()
+
+# camera-invariant args
+# assume z == 0.4 m
+z = 0.4
+fx = get_camera_intrinsic()[0, 0]
+scale_x = 1280 // args.input_w
+args.anchor_w_hggd = np.ceil(args.anchor_w_hggd * fx / z / scale_x)
+args.grid_size = np.ceil(args.grid_size * fx / z / scale_x)
+args.min_dis = np.ceil(args.min_dis * fx / z / scale_x)
+# adjust to mask, w % 5 == 0, grid_size is int
+args.grid_size = int(args.grid_size)
+args.min_dis = int(args.min_dis)
+args.anchor_w_hggd = (args.anchor_w_hggd // 5 + 1) * 5
+print(args.grid_size, args.min_dis, args.anchor_w_hggd)
 
 eps = 1e-6
 
@@ -204,7 +221,7 @@ def inference():
                                       model_type=args.model_type,
                                       xyz_mode=args.xyz_mode,
                                       use_info=args.use_info,
-                                      use_grl=args.use_grl)
+                                      anchor_upsample=args.anchor_upsample)
         x = torch.randn((48, 64, 64, 6), device='cuda')
         macs, params = clever_format(profile(localnet.cuda(), inputs=(x, )),
                                      '%.3f')
@@ -257,11 +274,12 @@ def inference():
     localnet.eval()
 
     time_2d, time_data, time_6d, time_colli, time_nms = 0, 0, 0, 0, 0
-    anchor_ws = np.array([40, 50, 60, 70, 80])
+    # anchor_ws = np.array([40, 50, 60, 70, 80])
+    anchor_ws = np.array([60])
     batch_idx = -1
     sum_grasp_num = 0
     sum_grasp_width = 0
-    save_features = True
+    save_features = False
     if save_features:
         total_features = []
     with torch.no_grad():
@@ -426,9 +444,6 @@ def inference():
                     total_features.append(
                         F.adaptive_avg_pool2d(
                             features[-1], 1).flatten(1).detach().cpu().numpy())
-
-                if args.use_grl:
-                    pred, domain_cls = pred
 
                 theta_cls = theta_cls.sigmoid().clip(
                     eps, 1 - eps).detach().cpu().numpy().squeeze()
