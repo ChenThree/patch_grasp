@@ -121,8 +121,8 @@ class Grasp():
     def to_open3d_geometry(self, color=None, scale=1.0):
         # default gripper setting
         finger_width = 0.004 * scale
-        tail_length = 0.04 * scale
-        depth_base = 0.02 * scale
+        tail_length = 0.04
+        depth_base = 0.02
         self.height = 0.002 * scale
 
         def create_mesh_box(width, height, depth):
