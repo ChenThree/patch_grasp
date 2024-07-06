@@ -11,6 +11,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .repsurf import RepSurf
+from matplotlib import pyplot as plt
 
 
 class BasicBlock(nn.Module):
@@ -486,3 +487,32 @@ class RepSurfResNet(nn.Module):
                 raise NotImplementedError
             outs.append(x)
         return outs
+
+
+if __name__ == '__main__':
+    torch.backends.cudnn.benchmark = True
+    from thop import clever_format, profile
+    net = ResNet(BasicBlock,
+                 in_dim=6,
+                 num_blocks=[2, 2, 2, 2],
+                 num_planes=[32, 64, 128, 256])
+    net = net.cuda()
+    net.eval()
+
+    x = torch.randn((48, 6, 64, 64), device='cuda')
+    print(net(x)[-1].shape)
+    macs, params = clever_format(profile(net, inputs=(x, )), '%.3f')
+    print('macs ==', macs, 'params ==', params)
+    net_params = sum(p.numel() for p in net.parameters())
+    print(f'net paras == {net_params}')
+
+    from time import time
+    torch.cuda.synchronize()
+    start = time()
+    T = 200
+    with torch.no_grad():
+        for _ in range(T):
+            x = torch.randn((192, 6, 64, 64), device='cuda')
+            feat = net(x)
+            torch.cuda.synchronize()
+    print((time() - start) * 1e3 / T)
