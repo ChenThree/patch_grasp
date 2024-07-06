@@ -217,6 +217,8 @@ if __name__ == '__main__':
                          feature_dim=128)
     net = net.cuda()
     net.eval()
+    # checkpoint = torch.load('./logs/checkpoint/graspnet_hggd_realsense')
+    # net.load_state_dict(checkpoint['anchor'])
 
     x = torch.randn((1, 4, 640, 360), device='cuda')
     print(net(x)[-1].shape)
@@ -227,12 +229,14 @@ if __name__ == '__main__':
 
     from time import time
     torch.cuda.synchronize()
-    start = time()
     T = 200
+    total_time = 0
     with torch.no_grad():
         for _ in range(T):
-            torch.cuda.synchronize()
-            x = torch.rand((1, 4, 640, 360), device='cuda')
+            x = torch.randn((1, 4, 640, 360), device='cuda')
+            start = time()
             feat = net(x)
             torch.cuda.synchronize()
-    print((time() - start) * 1e3 / T)
+            total_time += (time() - start)
+            torch.cuda.empty_cache()
+    print(total_time * 1e3 / T)
