@@ -1,0 +1,33 @@
+CUDA_VISIBLE_DEVICES=0 python test_graspnet_oriented.py \
+--center-num 128 \
+--anchor-num 7 \
+--anchor-w 60 \
+--local-k 10 \
+--adaptive-patch \
+--norm-space \
+--patch-size 64 \
+--patch-only \
+--scene-l 100 \
+--scene-r 130 \
+--embed-dim 256 \
+--mode coordresnet \
+--model-type small \
+--use-info \
+--anchor-k 6 \
+--anchor-z 20 \
+--all-points-num 25600 \
+--group-num 512 \
+--input-h 360 \
+--input-w 640 \
+--local-grasp-num 500 \
+--grasp-count 5000 \
+--local-thres 0.01 \
+--num-workers 8 \
+--dataset-path '/data/grasp_group/6dto2drefine_realsense' \
+--scene-path '/ssd1/grasp_group/graspnet' \
+--fullpc-path '/data/grasp_group/graspnet_fullpc' \
+--gtdepth-path '/data/grasp_group/graspnet_fullpc_singleview_realsense' \
+--local-data-path '/ssd1/grasp_group/local_data_randomwd_gth_realsense' \
+--checkpoint-path 'logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_realsense/epoch_6_acc_0.947_cover_0.813' \
+--dump-dir 'pred/test_patch' \
+--description 'adapt_norm_coordresnet_logw_randsize_realsense_targetseen'
