@@ -648,5 +648,5 @@ if __name__ == '__main__':
     # add the handler to the root logger
     logging.getLogger('').addHandler(console)
 
-    # inference()
+    inference()
     evaluate(save_folder, multi_scale=args.multi_scale)
