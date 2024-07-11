@@ -367,7 +367,6 @@ def eval_grasp(grasp_group,
         # get sorted target id
         if obj_list[i] + 1 == target:
             sorted_target = i
-        print(obj_list[i], target)
     seg_mask = np.concatenate(seg_mask, axis=0)
     scene = np.concatenate(model_trans_list, axis=0)
 
