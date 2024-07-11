@@ -326,11 +326,13 @@ def collision_detection(grasp_list,
 def eval_grasp(grasp_group,
                models,
                dexnet_models,
+               obj_list,
                poses,
                config,
                table=None,
                voxel_size=0.008,
-               TOP_K=50):
+               TOP_K=50,
+               target=None):
     """**Input:**
 
     - grasp_group: GraspGroup instance for evaluation.
@@ -362,29 +364,50 @@ def eval_grasp(grasp_group,
         seg = i * np.ones(model_trans.shape[0], dtype=np.int32)
         model_trans_list.append(model_trans)
         seg_mask.append(seg)
+        # get sorted target id
+        if obj_list[i] + 1 == target:
+            sorted_target = i
+        print(obj_list[i], target)
     seg_mask = np.concatenate(seg_mask, axis=0)
     scene = np.concatenate(model_trans_list, axis=0)
 
     # assign grasps
     indices = compute_closest_points(grasp_group.translations, scene)
     model_to_grasp = seg_mask[indices]
-    pre_grasp_list = list()
-    for i in range(num_models):
-        grasp_i = grasp_group[model_to_grasp == i]
+    # target-oriented
+    if target is None:
+        pre_grasp_list = list()
+        for i in range(num_models):
+            grasp_i = grasp_group[model_to_grasp == i]
+            grasp_i.sort_by_score()
+            pre_grasp_list.append(grasp_i[:10].grasp_group_array)
+        all_grasp_list = np.vstack(pre_grasp_list)
+    else:
+        grasp_i = grasp_group[model_to_grasp == sorted_target]
+        # print('valid result ==', len(grasp_i))
         grasp_i.sort_by_score()
-        pre_grasp_list.append(grasp_i[:10].grasp_group_array)
-    all_grasp_list = np.vstack(pre_grasp_list)
+        pre_grasp_list = [grasp_i[:10].grasp_group_array]
+        all_grasp_list = np.array(grasp_i[:10].grasp_group_array)
     remain_mask = np.argsort(all_grasp_list[:, 0])[::-1]
     if len(remain_mask) == 0:
         min_score = 0
     else:
-        min_score = all_grasp_list[remain_mask[min(49,
+        min_score = all_grasp_list[remain_mask[min(TOP_K - 1,
                                                    len(remain_mask) - 1)], 0]
 
     grasp_list = []
-    for i in range(num_models):
-        remain_mask_i = pre_grasp_list[i][:, 0] >= min_score
-        grasp_list.append(pre_grasp_list[i][remain_mask_i])
+    # target-oriented
+    if target is None:
+        for i in range(num_models):
+            remain_mask_i = pre_grasp_list[i][:, 0] >= min_score
+            grasp_list.append(pre_grasp_list[i][remain_mask_i])
+    else:
+        for i in range(num_models):
+            if i == sorted_target:
+                remain_mask_i = pre_grasp_list[0][:, 0] >= min_score
+                grasp_list.append(pre_grasp_list[0][remain_mask_i])
+            else:
+                grasp_list.append([])
     # grasp_list = pre_grasp_list
 
     ## collision detection
