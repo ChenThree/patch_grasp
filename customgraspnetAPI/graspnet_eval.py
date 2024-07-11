@@ -185,7 +185,7 @@ class GraspNetEval(GraspNet):
                 grasp_group.grasp_group_array = gg_array
 
             if target_oriented:
-                target_ids = np.load('target_ids.npy')
+                target_ids = np.load(f'target_ids_{self.camera}.npy')
                 cur_target = target_ids[scene_id, ann_id]
             else:
                 cur_target = None

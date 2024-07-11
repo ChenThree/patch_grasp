@@ -167,7 +167,7 @@ eps = 1e-6
 
 def inference():
     graspnet = GraspNet(args.scene_path, camera=camera, split='test')
-    target_ids = np.load('target_ids.npy')
+    target_ids = np.load(f'target_ids_{camera}.npy')
     sceneIds = list(range(args.scene_l, args.scene_r))
     # Create Dataset and Dataloader
     test_dataset = GraspnetPointDataset(args.all_points_num,
@@ -591,12 +591,6 @@ def evaluate(save_folder, multi_scale=False):
         logging.info(f'ap == {ap}')
         logging.info(f'ap0.8 == {aps[3]}')
         logging.info(f'ap0.4 == {aps[1]}')
-        # log results for each part
-        if args.scene_l == 100 and args.scene_r == 190:
-            scene_aps = res.mean(-1).mean(-1).mean(-1)
-            logging.info(f'seen == {scene_aps[:30].mean()}')
-            logging.info(f'similar == {scene_aps[30:60].mean()}')
-            logging.info(f'novel == {scene_aps[60:].mean()}')
 
 
 if __name__ == '__main__':
