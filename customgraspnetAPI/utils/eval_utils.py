@@ -354,7 +354,6 @@ def eval_grasp(grasp_group,
     num_models = len(models)
     ## grasp nms
     grasp_group = grasp_group.nms(0.03, 30.0 / 180 * np.pi)
-    print('\ngrasp nms ==', len(grasp_group))
     ## assign grasps to object
     # merge and sample scene
     model_trans_list = list()
@@ -383,10 +382,10 @@ def eval_grasp(grasp_group,
         all_grasp_list = np.vstack(pre_grasp_list)
     else:
         grasp_i = grasp_group[model_to_grasp == sorted_target]
-        # print('valid result ==', len(grasp_i))
         grasp_i.sort_by_score()
         pre_grasp_list = [grasp_i[:10].grasp_group_array]
         all_grasp_list = np.array(grasp_i[:10].grasp_group_array)
+    print('valid grasps ==', len(all_grasp_list))
     remain_mask = np.argsort(all_grasp_list[:, 0])[::-1]
     if len(remain_mask) == 0:
         min_score = 0
