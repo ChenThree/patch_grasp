@@ -3,9 +3,9 @@ import torch
 import random
 from tqdm import tqdm
 from customgraspnetAPI import GraspNet
+from dataset.config import camera
 
 scene_path = '/ssd1/grasp_group/graspnet'
-camera = 'realsense'
 
 if __name__ == '__main__':
     np.random.seed(2)
@@ -17,12 +17,12 @@ if __name__ == '__main__':
         # check valid mask
         for annoid in range(256):
             depth_mask = graspnet.loadDepth(sceneId=sceneid,
-                                            camera='realsense',
+                                            camera=camera,
                                             annId=annoid)
             depth_mask = torch.from_numpy(depth_mask.astype(np.int32)).cuda()
             depth_mask = depth_mask > 0
             seg_mask = graspnet.loadMask(sceneId=sceneid,
-                                         camera='realsense',
+                                         camera=camera,
                                          annId=annoid)
             seg_mask = torch.from_numpy(seg_mask).cuda()
             valid_objs = []
@@ -38,4 +38,4 @@ if __name__ == '__main__':
     targets = np.array(targets)
     print(targets.shape)
     print(targets)
-    np.save('target_ids.npy', targets + 1)
+    np.save(f'target_ids_{camera}.npy', targets + 1)
