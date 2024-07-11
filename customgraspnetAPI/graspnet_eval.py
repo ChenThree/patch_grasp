@@ -187,6 +187,8 @@ class GraspNetEval(GraspNet):
             if target_oriented:
                 target_ids = np.load('target_ids.npy')
                 cur_target = target_ids[scene_id, ann_id]
+            else:
+                cur_target = None
             grasp_list, score_list, collision_mask_list = eval_grasp(
                 grasp_group,
                 model_sampled_list,
