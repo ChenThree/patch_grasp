@@ -286,8 +286,7 @@ def inference():
             # workspace = graspnet.loadWorkSpace(int(scene_id), camera,
             #                                    int(ann_id))
             # sample 2d grasp centers from seg mask
-            seg_points = xyz[:, :, (seg_mask == target_ids[scene_id - 100,
-                                                           ann_id]).T]
+            seg_points = xyz[:, :, (seg_mask == target_ids[scene_id, ann_id]).T]
             seg_points = seg_points.transpose(1, 2).to(dtype=torch.float32,
                                                        device='cuda')
             # filter invalid points
@@ -559,6 +558,7 @@ def evaluate(save_folder, multi_scale=False):
                                               args.scene_l,
                                               args.scene_r,
                                               scale=scale,
+                                              target_oriented=True,
                                               proc=args.num_workers)
             np.save(os.path.join(save_folder, f'temp_result_{scale}.npy'), res)
             # get ap 0.8 and ap 0.4
@@ -569,6 +569,7 @@ def evaluate(save_folder, multi_scale=False):
         res, ap, colli = ge.eval_scene_lr(args.dump_dir,
                                           args.scene_l,
                                           args.scene_r,
+                                          target_oriented=True,
                                           proc=args.num_workers)
         np.save(os.path.join(save_folder, f'temp_result.npy'), res)
         # get ap 0.8 and ap 0.4
@@ -580,6 +581,7 @@ def evaluate(save_folder, multi_scale=False):
         res, ap, colli = ge.eval_scene_lr(args.dump_dir,
                                           args.scene_l,
                                           args.scene_r,
+                                          target_oriented=True,
                                           proc=args.num_workers)
         np.save(os.path.join(save_folder, 'temp_result.npy'), res)
         # get ap 0.8 and ap 0.4
@@ -646,5 +648,5 @@ if __name__ == '__main__':
     # add the handler to the root logger
     logging.getLogger('').addHandler(console)
 
-    inference()
+    # inference()
     evaluate(save_folder, multi_scale=args.multi_scale)

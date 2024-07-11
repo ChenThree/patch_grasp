@@ -385,7 +385,7 @@ def eval_grasp(grasp_group,
         grasp_i.sort_by_score()
         pre_grasp_list = [grasp_i[:10].grasp_group_array]
         all_grasp_list = np.array(grasp_i[:10].grasp_group_array)
-    print('valid grasps ==', len(all_grasp_list))
+    print('\nvalid grasps ==', len(all_grasp_list))
     remain_mask = np.argsort(all_grasp_list[:, 0])[::-1]
     if len(remain_mask) == 0:
         min_score = 0

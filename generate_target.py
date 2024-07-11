@@ -6,10 +6,10 @@ camera = 'realsense'
 
 if __name__ == '__main__':
     np.random.seed(2)
-    graspnet = GraspNet(scene_path, camera=camera, split='test')
+    graspnet = GraspNet(scene_path, camera=camera, split='all')
     targets = []
-    for i in range(90):
-        cur_ids = graspnet.getObjIds(100 + i)
+    for i in range(190):
+        cur_ids = graspnet.getObjIds(i)
         idx = np.random.choice(cur_ids, 256, replace=True)
         targets.append(idx)
     targets = np.array(targets)
