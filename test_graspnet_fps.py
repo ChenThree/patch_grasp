@@ -340,6 +340,9 @@ def inference():
     vis_id = []
     sum_grasp_num = 0
     sum_grasp_width = 0
+    save_features = True
+    if save_features:
+        total_features = []
     with torch.no_grad():
         for anchor_data, rgb, depth, grasppaths, gtdepth, fullpcs in tqdm(
                 test_data, desc='test', ncols=80):
@@ -525,7 +528,7 @@ def inference():
 
                 # get gamma and beta classification result
                 if args.patch_only:
-                    _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
+                    features, pred, offset, theta_cls, theta_offset, width_reg = localnet(
                         local_patches)
                 else:
                     if args.use_patchpc:
@@ -535,6 +538,11 @@ def inference():
                         input_pcs = pc_group
                     _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
                         input_pcs, local_patches)
+
+                if save_features:
+                    total_features.append(
+                        F.adaptive_avg_pool2d(
+                            features[-1], 1).flatten(1).detach().cpu().numpy())
 
                 # get guidance time
                 if batch_idx > 0:

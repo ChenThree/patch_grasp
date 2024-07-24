@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 from torchvision.transforms.functional import gaussian_blur
 from torch.utils.data import DataLoader
-from pytorch3d.ops import sample_farthest_points
+from pytorch3d.ops import knn_points, sample_farthest_points
 
 import open3d as o3d
 from tqdm import tqdm
@@ -295,6 +295,7 @@ def inference():
                 seg_points,
                 K=args.center_num,
             )
+            center_xyzs = centers.clone()
             centers = centers.cpu().numpy().squeeze()
             centers[:, :2] /= (centers[:, 2:] + eps)
             intrinsics = get_camera_intrinsic()
@@ -490,12 +491,23 @@ def inference():
                 gg = GraspNetGraspGroup(np.zeros((len(pred_gg), 17)))
                 gg.scores = pred_gg.scores
                 gg.widths = pred_gg.widths
-                gg.heights = pred_gg.heights
-                gg.depths = pred_gg.depths
+                gg.heights = pred_gg.heights / args.alpha * 0.02
+                gg.depths = pred_gg.depths / args.alpha * 0.02
                 gg.rotation_matrices = pred_gg.rotations
                 gg.translations = pred_gg.translations
                 gg.object_ids = np.full((len(pred_gg), ), -1)
                 total_gg.add(gg)
+
+            # filter invalid grasp
+            # gg_centers = torch.from_numpy(gg.translations).to(
+            #     dtype=torch.float32, device='cuda')[None]
+            # dis, _, _ = knn_points(gg_centers,
+            #                        center_xyzs,
+            #                        K=1,
+            #                        return_sorted=False)
+            # valid_mask = (dis < 0.02**2).cpu().numpy().squeeze()
+            # gg = gg[valid_mask]
+            # print(len(valid_mask), valid_mask.sum())
 
             # total_gg = total_gg.nms(0.03, 30 / 180 * np.pi)
             # total_gg = total_gg.sort_by_score()

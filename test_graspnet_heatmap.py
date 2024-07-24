@@ -500,8 +500,8 @@ def inference():
                 gg = GraspNetGraspGroup(np.zeros((len(pred_gg), 17)))
                 gg.scores = pred_gg.scores
                 gg.widths = pred_gg.widths
-                gg.heights = pred_gg.heights
-                gg.depths = pred_gg.depths
+                gg.heights = pred_gg.heights / args.alpha * 0.02
+                gg.depths = pred_gg.depths / args.alpha * 0.02
                 gg.rotation_matrices = pred_gg.rotations
                 gg.translations = pred_gg.translations
                 gg.object_ids = np.full((len(pred_gg), ), -1)
