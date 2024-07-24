@@ -499,14 +499,14 @@ def inference():
                 total_gg.add(gg)
 
             # filter invalid grasp
-            # gg_centers = torch.from_numpy(gg.translations).to(
-            #     dtype=torch.float32, device='cuda')[None]
-            # dis, _, _ = knn_points(gg_centers,
-            #                        center_xyzs,
-            #                        K=1,
-            #                        return_sorted=False)
-            # valid_mask = (dis < 0.02**2).cpu().numpy().squeeze()
-            # gg = gg[valid_mask]
+            gg_centers = torch.from_numpy(gg.translations).to(
+                dtype=torch.float32, device='cuda')[None]
+            dis, _, _ = knn_points(gg_centers,
+                                   center_xyzs,
+                                   K=1,
+                                   return_sorted=False)
+            valid_mask = (dis < 0.02**2).cpu().numpy().squeeze()
+            gg = gg[valid_mask]
             # print(len(valid_mask), valid_mask.sum())
 
             # total_gg = total_gg.nms(0.03, 30 / 180 * np.pi)
