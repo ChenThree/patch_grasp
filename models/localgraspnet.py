@@ -12,6 +12,7 @@ import torch.nn.functional as F
 from pytorch3d.ops import knn_points
 # from torchsparse.utils.quantize import sparse_quantize
 import e2cnn.nn as enn
+import matplotlib
 from e2cnn import gspaces
 
 from .convnext import ConvNeXt
@@ -29,6 +30,9 @@ from .resnet import BasicBlock, BottleNeck, HGGDResNet, RepSurfResNet, ResNet, C
 from .e2cnn_resnet import EquiResNet, EquiResBlock, EquiCoordResNet, equi_conv2d
 from .TVconv import MobileNetV2
 from .gradient_reversal import GradientReversal
+from .tinyvit import TinyVit
+from .cbam import ChannelAttention, SpatialAttention
+from mobile_sam import sam_model_registry, SamAutomaticMaskGenerator, SamPredictor
 
 eps = 1e-6
 
@@ -162,7 +166,7 @@ class PointMultiGraspNet(nn.Module):
             pointpn_params = sum(p.numel() for p in self.pointpn.parameters())
             logging.info(f'pointpn paras == {pointpn_params}')
         else:
-            raise RuntimeError('Network mode {mode} not found!')
+            raise RuntimeError(f'Network mode {mode} not found!')
 
         self.feature_project = nn.Sequential(
             LinearLNReLU(point_feat_dim, mid_dim), nn.Dropout(dropout_p))
@@ -268,9 +272,10 @@ class PatchMultiGraspNet(nn.Module):
                  anchor_w=100.0,
                  anchor_upsample=False,
                  dropout_p=0.2,
-                 mode='mobilenet',
+                 mode='tinyvit',
                  model_type='small',
                  xyz_mode=None,
+                 use_sam=False,
                  use_info=False,
                  pool='avg'):
         super().__init__()
@@ -282,31 +287,49 @@ class PatchMultiGraspNet(nn.Module):
         self.xyz_mode = mode
         self.anchor_upsample = anchor_upsample
         self.use_info = use_info
+        self.use_sam = use_sam
         self.pool = pool
         assert pool in ['avg', 'max', 'linear']
 
         logging.info(f'Localnet use_info is set to {use_info}')
         logging.info(f'Using {pool} feature pooling layer')
-        if xyz_mode == 'pos_encode':
-            self.embed_dim = 72
-            self.patch_dim = 3 + self.embed_dim  # rgb + pos_encoding
-            self.rgb_embed = nn.Identity()
-            self.xyz_encode = PosE_Initial(in_dim=3,
-                                           out_dim=self.embed_dim,
-                                           alpha=100,
-                                           beta=10)
-            logging.info(f'Patchnet with pos xyz encode == {self.embed_dim}')
-        elif xyz_mode == 'repsurf':
-            self.embed_dim = 8
-            self.patch_dim = self.embed_dim + 6
-            self.rgb_embed = nn.Identity()
-            self.xyz_encode = RepSurf(dim=self.embed_dim)
-            logging.info(
-                f'Patchnet with repsurf xyz encode == {self.embed_dim}')
+
+        if use_sam:
+            encoder_type = 'vit_t'
+            sam_checkpoint = './weights/mobile_sam.pt'
+            mobile_sam = sam_model_registry[encoder_type](
+                checkpoint=sam_checkpoint)
+            mobile_sam.cuda()
+            mobile_sam.eval()
+            self.sam = SamPredictor(mobile_sam)
+            for para in self.sam.model.parameters():
+                para.requires_grad_(False)
+            self.xyz_encode = nn.Sequential(nn.Conv2d(3, 256, 3, 1, 1),
+                                            nn.BatchNorm2d(256),
+                                            nn.LeakyReLU(True))
+            self.patch_dim = 512
         else:
-            self.xyz_encode = None
-            self.patch_dim = 6  # 1 -> z, 3 -> rgb/xyz, 4 -> rgbd, 6 -> rgbxyz
-            logging.info(f'Patchnet with dim == {self.patch_dim}')
+            if xyz_mode == 'pos_encode':
+                self.embed_dim = 72
+                self.patch_dim = 3 + self.embed_dim  # rgb + pos_encoding
+                self.rgb_embed = nn.Identity()
+                self.xyz_encode = PosE_Initial(in_dim=3,
+                                               out_dim=self.embed_dim,
+                                               alpha=100,
+                                               beta=10)
+                logging.info(
+                    f'Patchnet with pos xyz encode == {self.embed_dim}')
+            elif xyz_mode == 'repsurf':
+                self.embed_dim = 8
+                self.patch_dim = self.embed_dim + 6
+                self.rgb_embed = nn.Identity()
+                self.xyz_encode = RepSurf(dim=self.embed_dim)
+                logging.info(
+                    f'Patchnet with repsurf xyz encode == {self.embed_dim}')
+            else:
+                self.xyz_encode = None
+                self.patch_dim = 6  # 1 -> z, 3 -> rgb/xyz, 4 -> rgbd, 6 -> rgbxyz
+                logging.info(f'Patchnet with dim == {self.patch_dim}')
         if mode == 'repsurfresnet' and self.xyz_encode is not None:
             raise NotImplementedError(
                 'Standalone xyz_encode is not needed when use repsurfresnet!')
@@ -437,6 +460,38 @@ class PatchMultiGraspNet(nn.Module):
                 num_classes=0,
                 expansion_factor=expansion_factor,
                 dropout=0.)
+        elif mode == 'bevfusion':
+            self.spatial_center = 0.096
+            self.voxel_size = 0.003
+            self.image_backbone = CoordResNet(BasicBlock,
+                                              in_dim=6,
+                                              num_planes=[64, 128, 256],
+                                              num_blocks=[2, 2, 2])
+            self.point_backbone = MinkowskiFCNN(in_channel=3,
+                                                out_channel=256,
+                                                channels=(16, 32, 64, 128, 256),
+                                                kernel_size=3,
+                                                D=3,
+                                                use_resblock=True,
+                                                z_pool=True)
+            image_params = sum(p.numel()
+                               for p in self.image_backbone.parameters()
+                               if p.requires_grad)
+            logging.info(f'rgb paras == {image_params}')
+            point_params = sum(p.numel()
+                               for p in self.point_backbone.parameters()
+                               if p.requires_grad)
+            logging.info(f'xyz paras == {point_params}')
+            self.rgb_neck = nn.Sequential(nn.Conv2d(256, 256, 1),
+                                          nn.BatchNorm2d(256))
+            self.xyz_neck = nn.Sequential(nn.Conv2d(256, 256, 1),
+                                          nn.BatchNorm2d(256))
+            self.ca = ChannelAttention(in_planes=512, ratio=16)
+            self.sa = SpatialAttention(kernel_size=7)
+            self.conv = nn.Sequential(
+                BasicBlock(in_channels=512, out_channels=256, kernel_size=3),
+                BasicBlock(in_channels=256, out_channels=256, kernel_size=3))
+
         else:
             raise NotImplementedError
 
@@ -494,7 +549,7 @@ class PatchMultiGraspNet(nn.Module):
             # grasp detection as super resolution
             cur_dim = feat_dim
             self.anchor_upsample_layers = nn.ModuleList()
-            for i in range(int(np.log2(np.sqrt(k_cls))) - 2):
+            for i in range(int(np.log2(np.sqrt(k_cls)))):
                 # using pixel shuffle
                 out_channels = 2**2 * (cur_dim // 2)
                 conv_block = blocks_dict[model_type](
@@ -530,52 +585,119 @@ class PatchMultiGraspNet(nn.Module):
                     nn.init.constant_(m.bias, 0)
 
     def forward(self, patches):
-        # stage0: get features
         patches = patches.permute(0, 3, 1, 2).contiguous()
-        if self.xyz_encode is not None:
-            rgbs = self.rgb_embed(patches[:, :3])
-            xyzs = self.xyz_encode(patches[:, 3:])
-            patches = torch.cat([rgbs, xyzs], 1)
-        elif self.patch_dim < 6:
-            # using rgbd
-            if self.patch_dim == 4:
-                index = torch.LongTensor([0, 1, 2, 5])
-            elif self.patch_dim == 3:
-                index = torch.LongTensor([3, 4, 5])
-            elif self.patch_dim == 1:
-                index = torch.LongTensor([5])
-            else:
-                raise NotImplementedError
-            patches = patches[:, index]
+        # use sam to get rgb feats
+        if self.use_sam:
+            up_size = 1024
+            # rgb feats
+            with torch.no_grad():
+                upsampled_rgbs = F.interpolate(patches[:, :3],
+                                               size=(up_size, up_size),
+                                               mode='bilinear')
+                upsampled_rgbs *= 255.0  # 0~255 for vit input
+                self.sam.set_torch_image(upsampled_rgbs,
+                                         original_image_size=(up_size, up_size))
+                sam_rgb_feats = self.sam.features.clone()
+            # depth feats
+            # with torch.no_grad():
+            #     upsampled_depths = F.interpolate(patches[:, -1],
+            #                                       size=(up_size, up_size),
+            #                                       mode='nearest')
+            #     upsampled_depths = (upsampled_depths - upsampled_depths.min()
+            #                         ) / (upsampled_depths - upsampled_depths)
+            #     upsampled_depths = matplotlib.colormaps['plasma'](
+            #         d) * 255  # 0~255 for vit input
+            #     self.sam.set_torch_image(upsampled_depths,
+            #                              original_image_size=(up_size, up_size))
+            #     sam_depth_feats = self.sam.features.clone()
+            xyz_feats = self.xyz_encode(patches[:, 3:])
+            patches = torch.cat([sam_rgb_feats, xyz_feats], 1)
+            # patches = torch.cat([sam_rgb_feats, sam_depth_feats, xyz_feats], 1)
+        else:
+            # stage0: get features
+            if self.xyz_encode is not None:
+                rgbs = self.rgb_embed(patches[:, :3])
+                xyzs = self.xyz_encode(patches[:, 3:])
+                patches = torch.cat([rgbs, xyzs], 1)
+            elif self.patch_dim < 6:
+                # using rgbd
+                if self.patch_dim == 4:
+                    index = torch.LongTensor([0, 1, 2, 5])
+                elif self.patch_dim == 3:
+                    index = torch.LongTensor([3, 4, 5])
+                elif self.patch_dim == 1:
+                    index = torch.LongTensor([5])
+                else:
+                    raise NotImplementedError
+                patches = patches[:, index]
 
-        features = self.backbone(patches)
-        if isinstance(features, tuple):
-            # e2cnncoordresnet
-            equi_f, f = features
-            equi_f, f = equi_f[-1], f[-1]
-            # get theta, theta_offset from equivariant features
-            theta_cls = self.theta_cls(equi_f).tensor.squeeze()
-            theta_offset = self.theta_offset(equi_f).tensor.squeeze()
-            # pooling features
-            f = self.pool_layer(f).flatten(1)
-            # get others from normal features
-            width_reg = self.width_reg(f)
-            # get anchors, offset and z_offset
-            if self.use_info:
-                info = get_grasp_infos(theta_cls, theta_offset, width_reg)
-                info = self.info_layer(info)
-                f = self.feat_layer(f, torch.cat([f, info], 1))
-            pred = self.anchor_cls(f)
-            offset = self.offset_reg(f).view(-1, self.k_cls, 3)
+        if self.mode == 'bevfusion':
+            # image feature extraction
+            image_features = self.image_backbone(patches)
+            if isinstance(image_features, list):
+                image_features = image_features[-1]
+            # point feature extraction
+            B = patches.shape[0]
+            # pre-process for sparse tensor
+            points = patches[:, 3:].reshape(B, 3, -1).transpose(1, 2).clone()
+            feats = points.clone()
+            # move center to spatial_center then quant to voxel
+            points += self.spatial_center
+            points = torch.clip(points + self.spatial_center, eps,
+                                self.spatial_center * 2 - eps)
+            points /= self.voxel_size
+            points, feats = ME.utils.sparse_collate(list(points), list(feats))
+            # point pruning
+            points, feats = ME.utils.sparse_quantize(points.float(),
+                                                     feats.float(),
+                                                     return_index=False,
+                                                     return_inverse=False)
+            mink_input = ME.TensorField(features=feats,
+                                        coordinates=points,
+                                        device='cuda')
+            point_features = self.point_backbone(mink_input, return_maps=True)
+            point_features, _, _ = point_features.dense()
+            point_features = point_features.squeeze()
+            # fusion
+            image_features = self.rgb_neck(image_features)
+            point_features = self.xyz_neck(point_features)
+            features = torch.cat([image_features, point_features], 1)
+            features = F.leaky_relu(features)
+            # attention
+            features = features * self.ca(features)
+            features = features * self.sa(features)
+            features = self.conv(features)
+        else:
+            features = self.backbone(patches)
+            if isinstance(features, tuple):
+                # e2cnncoordresnet
+                equi_f, f = features
+                equi_f, f = equi_f[-1], f[-1]
+                # get theta, theta_offset from equivariant features
+                theta_cls = self.theta_cls(equi_f).tensor.squeeze()
+                theta_offset = self.theta_offset(equi_f).tensor.squeeze()
+                # pooling features
+                f = self.pool_layer(f).flatten(1)
+                # get others from normal features
+                width_reg = self.width_reg(f)
+                # get anchors, offset and z_offset
+                if self.use_info:
+                    info = get_grasp_infos(theta_cls, theta_offset, width_reg)
+                    info = self.info_layer(info)
+                    f = self.feat_layer(f, torch.cat([f, info], 1))
+                pred = self.anchor_cls(f)
+                offset = self.offset_reg(f).view(-1, self.k_cls, 3)
 
-            return features, pred, offset, theta_cls, theta_offset, width_reg
+                return features, pred, offset, theta_cls, theta_offset, width_reg
 
         if isinstance(features, list):
             feat_map = features[-1]
         else:
             feat_map = features
         # pooling features
-        f = self.pool_layer(feat_map).flatten(1)
+        feat_map = self.pool_layer(feat_map)
+        f = feat_map.flatten(1)
+        # f = self.pool_layer(feat_map).flatten(1)
 
         # get theta, theta_offset and width
         theta_cls = self.theta_cls(f)

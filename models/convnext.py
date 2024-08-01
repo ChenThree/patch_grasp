@@ -86,10 +86,12 @@ class ConvNeXt(nn.Module):
         stem = nn.Sequential(
             nn.Conv2d(in_channels=in_chans,
                       out_channels=dims[0],
-                      kernel_size=7,
+                      kernel_size=5,
                       stride=2,
-                      padding=3,
-                      bias=False), nn.BatchNorm2d(dims[0]), nn.GELU())
+                      padding=2,
+                      bias=False),
+            LayerNorm(dims[0], eps=1e-6, data_format='channels_first'),
+            nn.GELU())
         self.downsample_layers.append(stem)
         for i in range(3):
             downsample_layer = nn.Sequential(
@@ -162,17 +164,17 @@ class LayerNorm(nn.Module):
 if __name__ == '__main__':
     torch.backends.cudnn.benchmark = True
     from thop import clever_format, profile
-    net = ConvNeXt(in_chans=6,
-                   feat_chans=256,
-                   depths=[3, 3, 9, 3],
-                   dims=[48, 96, 192, 384],
-                   drop_path_rate=0,
-                   layer_scale_init_value=1e-6)
-    # from .resnet import BasicBlock, BottleNeck, CustomResNet
-    # net = CustomResNet(BasicBlock,
-    #                    in_dim=6,
-    #                    num_blocks=[2, 2, 6, 2],
-    #                    num_planes=[32, 64, 128, 256]                       )
+    # net = ConvNeXt(in_chans=6,
+    #                feat_chans=256,
+    #                depths=[3, 3, 9, 3],
+    #                dims=[48, 96, 192, 384],
+    #                drop_path_rate=0,
+    #                layer_scale_init_value=1e-6)
+    from .resnet import BasicBlock, BottleNeck, ResNet
+    net = ResNet(BasicBlock,
+                 in_dim=6,
+                 num_blocks=[2, 2, 6, 2],
+                 num_planes=[32, 64, 128, 256])
     net = net.cuda()
     net.eval()
 

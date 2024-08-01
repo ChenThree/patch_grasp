@@ -14,13 +14,13 @@ from tqdm import tqdm
 from customgraspnetAPI import GraspNet
 from dataset.config import get_camera_intrinsic
 
-graspnet_root = '/ssd/graspnet'  # ROOT PATH FOR GRASPNET
-output_path = '/data/graspnet_fullpc_singleview_kinect'
+graspnet_root = '/ssd1/grasp_group/graspnet'  # ROOT PATH FOR GRASPNET
+output_path = '/data/grasp_group/graspnet_fullpc_singleview_kinect'
 camera = 'kinect'
 dataset = GraspNet(graspnet_root, camera=camera, split='train')
 
-skip = False
-sceneIds = list(range(0, 190))
+skip = True
+sceneIds = list(range(184, 190))
 annIds = range(0, 256)
 
 if not os.path.exists(output_path):

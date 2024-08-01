@@ -1,22 +1,34 @@
 CUDA_VISIBLE_DEVICES=0 python test_graspnet_2d_heuristic_search_plus2.py \
 --center-num 100 \
---anchor-num 7 \
---anchor-w 80 \
+--anchor-w 60 \
+--init-ratio 12 \
+--stages 2 \
+--norm-space \
+--adaptive-patch \
+--patch-only \
+--scene-l 160 \
+--scene-r 190 \
+--embed-dim 256 \
+--mode coordresnet \
+--model-type small \
+--use-info \
+--anchor-k 6  \
 --anchor-z 20 \
---scene-l 100 \
---scene-r 130 \
+--anchor-num 7 \
 --all-points-num 25600 \
 --group-num 512 \
 --local-k 10 \
 --rotation-num 1 \
 --input-h 360 \
 --input-w 640 \
+--local-grasp-num 500 \
 --grasp-count 5000 \
---num-workers 8 \
---dataset-path '/data/grasp_group/6dto2drefine_kinect' \
---scene-path '/ssd/grasp_group/graspnet' \
---full-pc-path '/data/grasp_group/graspnet_fullpc' \
---local-data-path '/ssd/local_data_randomwd_gth_kinect' \
---checkpoint-path 'logs/230916_002545_graspnet_randomwd_gth_kinect/epoch_11_acc_0.863_cover_0.645' \
---dump-dir 'pred/test' \
---description 'grid12_search1_kinect_seen' \
+--num-workers 12 \
+--dataset-path '/data/grasp_group/6dto2drefine_realsense' \
+--scene-path '/ssd1/grasp_group/graspnet' \
+--fullpc-path '/data/grasp_group/graspnet_fullpc' \
+--gtdepth-path '/data/grasp_group/graspnet_fullpc_singleview_realsense' \
+--local-data-path '/ssd1/grasp_group/local_data_randomwd_gth_realsense' \
+--checkpoint-path 'logs/240120_020357_graspnet_adapt_norm_coordgatedresnet_logw_randsize_realsense/epoch_6_acc_0.947_cover_0.813' \
+--dump-dir 'pred/test_patch1' \
+--description 'search2_adapt_norm_coordgatedresnet_logw_randsize_realsense_novel'

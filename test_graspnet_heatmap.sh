@@ -1,19 +1,18 @@
 CUDA_VISIBLE_DEVICES=0 python test_graspnet_heatmap.py \
+--alpha 0.04 \
 --center-num 48 \
---anchor-num 7 \
 --anchor-w 60 \
---anchor-upsample \
---anchor-num 16 \
---local-k 24 \
+--anchor-num 7 \
+--local-k 10 \
 --adaptive-patch \
 --norm-space \
 --patch-size 64 \
 --patch-only \
---scene-l 160 \
---scene-r 190 \
---embed-dim 128 \
---mode resnet \
---model-type small-bottleneck \
+--scene-l 100 \
+--scene-r 101 \
+--embed-dim 256 \
+--mode coordresnet \
+--model-type small \
 --use-info \
 --anchor-k 6 \
 --anchor-z 20 \
@@ -32,6 +31,6 @@ CUDA_VISIBLE_DEVICES=0 python test_graspnet_heatmap.py \
 --gtdepth-path '/data/grasp_group/graspnet_fullpc_singleview_realsense' \
 --local-data-path '/ssd1/grasp_group/local_data_randomwd_gth_realsense' \
 --heatmap-checkpoint-path 'logs/checkpoint/graspnet_hggd_realsense' \
---checkpoint-path 'logs/240614_022845_graspnet_adapt_norm_resnet-small-bottleneck128_rand_upsample16_realsense/epoch_9_acc_0.951_cover_0.761' \
+--checkpoint-path 'logs/checkpoint/rss2024/rss2024-rebuttal/240418_154024_graspnet_adapt_norm_coordresnet_alpha0.04_randsize_realsense/epoch_6_acc_0.938_cover_0.768' \
 --dump-dir 'pred/test_patch' \
---description 'adapt_norm_resnet-small-bottleneck128_rand_upsample16_novel'
+--description 'test'

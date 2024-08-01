@@ -12,8 +12,8 @@ class RepSurf(nn.Module):
 
     def __init__(self,
                  dim=8,
-                 check_zeros=True,
-                 polar_mode='xyz',
+                 check_zeros=False,
+                 polar_mode='centroid',
                  reduce='mean') -> None:
         super().__init__()
         self.dim = dim

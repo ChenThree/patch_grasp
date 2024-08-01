@@ -17,12 +17,12 @@ from dataset.pc_dataset_tools import (center2dtopc, data_process,
 from train_utils import *
 
 adaptive_patch = True
-location = 'center'  # in ['center', 'heat', 'obj']
+location = 'obj'  # in ['center', 'heat', 'obj']
 with_pc = True
 # our gripper setting, all following hyperparameters should be changed in the same time
 gripper_width = 0.10  # make -1 < log(width) < 1
 anchor_z = 20.0  # set due to data set grasp pos distribution
-alpha = 0.04  # norm grasp space center range in meter
+alpha = 0.01  # norm grasp space center range in meter
 random_size = True  # (0.5, 1.5)
 beta = 0.10  # patch size (beta / 2, beta) in meter
 # larger -> larger perceptive region, samller -> better preserver regional features
@@ -156,7 +156,7 @@ def process(epoch, train_data: torch.utils.data.DataLoader, args):
         gt_rect_gg.load_from_dict(grasp_label)
 
         # get centers from blurred gt heatmap or obj mask
-        if location == 'seg':
+        if location == 'obj':
             gt_heatmap = cv2.imread(train_data.dataset.maskpath[batch_idx],
                                     cv2.IMREAD_UNCHANGED)
             gt_heatmap = (gt_heatmap > 0).T.astype(np.float32)

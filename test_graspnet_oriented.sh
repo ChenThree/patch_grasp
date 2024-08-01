@@ -1,5 +1,6 @@
 CUDA_VISIBLE_DEVICES=0 python test_graspnet_oriented.py \
---center-num 128 \
+--alpha 0.02 \
+--center-num 64 \
 --anchor-num 7 \
 --anchor-w 60 \
 --local-k 10 \
@@ -7,10 +8,10 @@ CUDA_VISIBLE_DEVICES=0 python test_graspnet_oriented.py \
 --norm-space \
 --patch-size 64 \
 --patch-only \
---scene-l 100 \
---scene-r 130 \
+--scene-l 130 \
+--scene-r 160 \
 --embed-dim 256 \
---mode coordresnet \
+--mode bevfusion \
 --model-type small \
 --use-info \
 --anchor-k 6 \
@@ -28,6 +29,6 @@ CUDA_VISIBLE_DEVICES=0 python test_graspnet_oriented.py \
 --fullpc-path '/data/grasp_group/graspnet_fullpc' \
 --gtdepth-path '/data/grasp_group/graspnet_fullpc_singleview_realsense' \
 --local-data-path '/ssd1/grasp_group/local_data_randomwd_gth_realsense' \
---checkpoint-path 'logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_realsense/epoch_6_acc_0.947_cover_0.813' \
+--checkpoint-path 'logs/240726_015745_graspnet_adapt_norm_bevcbamfusion_randsize_realsense/epoch_6_acc_0.946_cover_0.814' \
 --dump-dir 'pred/test_patch' \
---description 'adapt_norm_coordresnet_logw_randsize_realsense_targetseen'
+--description 'rgbxyz_adapt_norm_bevcbamfusion_logw_randsize_realsense_top10_targetsimilar'

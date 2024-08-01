@@ -1,0 +1,38 @@
+CUDA_VISIBLE_DEVICES=0 python test_graspnet_heatmap.py \
+--center-num 48 \
+--anchor-w 60 \
+--use-patchpc \
+--adaptive-patch \
+--norm-space \
+--patch-size 64 \
+--scene-l 100 \
+--scene-r 130 \
+--embed-dim 256 \
+--mode pointpn \
+--model-type small \
+--use-info \
+--anchor-k 6  \
+--anchor-z 20 \
+--anchor-w-hggd 75.0 \
+--anchor-num 7 \
+--all-points-num 25600 \
+--group-num 512 \
+--local-k 10 \
+--min-dis 12 \
+--grid-size 12 \
+--input-h 360 \
+--input-w 640 \
+--local-grasp-num 500 \
+--grasp-count 5000 \
+--local-thres 0.01 \
+--heatmap-thres 0.01 \
+--num-workers 8 \
+--dataset-path '/data/grasp_group/6dto2drefine_realsense' \
+--scene-path '/ssd1/grasp_group/graspnet' \
+--fullpc-path '/data/grasp_group/graspnet_fullpc' \
+--gtdepth-path '/data/grasp_group/graspnet_fullpc_singleview_realsense' \
+--local-data-path '/ssd1/grasp_group/local_data_randomwd_gth_realsense' \
+--heatmap-checkpoint-path 'logs/checkpoint/graspnet_hggd_realsense' \
+--checkpoint-path 'logs/240430_133559_graspnet_adapt_norm_pointpn_randsize_realsense/epoch_9_acc_0.928_cover_0.803' \
+--dump-dir 'pred/test_patch1' \
+--description 'adapt_patch64x64_norm_pointpn_randsize_realsense_seen'
