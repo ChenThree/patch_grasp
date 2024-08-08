@@ -398,7 +398,7 @@ def process_local_data(data_list,
     # data augmentation
     if aug_theta:
         # random rotate
-        delta_thetas = 2 * torch.pi * torch.rand(len(gg_labels), device='cuda')
+        delta_thetas = torch.pi / 2 * torch.rand(len(gg_labels), device='cuda')
         # delta_thetas = torch.pi * torch.full(
         #     (len(gg_labels), ), 0.25, device='cuda')
         # rotate patches
