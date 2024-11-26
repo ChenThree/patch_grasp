@@ -18,7 +18,8 @@ def get_camera_intrinsic(camera=camera):
             dtype=np.float32)
     else:
         raise ValueError(
-            'Camera format must be either "kinect" or "realsense".')
+            f'Camera format must be either "kinect" or "realsense", get {camera}.'
+        )
     return intrinsics
 
 

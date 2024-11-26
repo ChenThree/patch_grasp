@@ -12,7 +12,7 @@ from skimage.draw import polygon
 
 from dataset.grasp import RectGraspGroup
 
-from .config import camera
+# from .config import camera
 
 
 def gaussian2D(shape, sigma=1):
@@ -437,13 +437,13 @@ class GraspDataset:
         return cv2.cvtColor(
             cv2.imread(
                 os.path.join(self.graspnetroot, 'scenes',
-                             'scene_%04d' % sceneId, camera, 'rgb',
+                             'scene_%04d' % sceneId, self.camera, 'rgb',
                              '%04d.png' % annId)), cv2.COLOR_BGR2RGB)
 
     def loadDepth(self, sceneId, annId=0):
         return cv2.imread(
             os.path.join(self.graspnetroot, 'scenes', 'scene_%04d' % sceneId,
-                         camera, 'depth', '%04d.png' % annId),
+                         self.camera, 'depth', '%04d.png' % annId),
             cv2.IMREAD_UNCHANGED)
 
     def loadScenePointCloud(self, sceneId, annId=0, format='open3d'):
@@ -453,7 +453,7 @@ class GraspDataset:
         depths = self.loadDepth(sceneId=sceneId, annId=annId)
         intrinsics = np.load(
             os.path.join(self.graspnetroot, 'scenes', 'scene_%04d' % sceneId,
-                         camera, 'camK.npy'))
+                         self.camera, 'camK.npy'))
         fx, fy = intrinsics[0, 0], intrinsics[1, 1]
         cx, cy = intrinsics[0, 2], intrinsics[1, 2]
         s = 1000.0

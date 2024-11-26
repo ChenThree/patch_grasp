@@ -137,6 +137,14 @@ def parse_args():
                         type=int,
                         default=100,
                         help='Scene id right range')
+    parser.add_argument('--scene-interval',
+                        type=int,
+                        default=1,
+                        help='Scene sampling interval for data efficiency eval')
+    parser.add_argument('--view-interval',
+                        type=int,
+                        default=1,
+                        help='View sampling interval for data efficiency eval')
     parser.add_argument('--dataset-path',
                         type=str,
                         default='/data1/robotics/6dto2drefine_realsense_dense',
@@ -211,6 +219,10 @@ def parse_args():
                         help='loss coef for grasp 3d offset')
 
     # training
+    parser.add_argument('--camera',
+                        type=str,
+                        default='realsense',
+                        help='Training and validation camera')
     parser.add_argument('--use-fullpc',
                         action='store_true',
                         help='wheter use full-pc to train')
@@ -297,10 +309,10 @@ def parse_args():
 
     args = parser.parse_args()
 
-    # camera-invariant args
+    # camera-invariant args for hggd
     # assume z == 0.4 m
     z = 0.4
-    fx = get_camera_intrinsic()[0, 0]
+    fx = get_camera_intrinsic(args.hggd_checkpoint.split('_')[-1])[0, 0]
     scale_x = 1280 // args.input_w
     args.anchor_w_hggd = np.ceil(args.anchor_w_hggd * fx / z / scale_x)
     args.grid_size = np.ceil(args.grid_size * fx / z / scale_x)

@@ -227,12 +227,12 @@ def fast_sample(total_size, sample_num):
 
 class PointCloudHelper:
 
-    def __init__(self, all_points_num) -> None:
+    def __init__(self, camera, all_points_num) -> None:
         # precalculate x,y map
         self.all_points_num = all_points_num
         self.output_shape = (1280, 720)
         # get intrinsics
-        intrinsics = get_camera_intrinsic()
+        intrinsics = get_camera_intrinsic(camera)
         fx, fy = intrinsics[0, 0], intrinsics[1, 1]
         cx, cy = intrinsics[0, 2], intrinsics[1, 2]
         # cal x, y

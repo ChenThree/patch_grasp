@@ -15,6 +15,7 @@ from thop import clever_format, profile
 from tqdm import tqdm
 
 from dataset.config import get_camera_intrinsic
+from dataset.config import camera as default_camera
 from dataset.evaluation import (anchor_output_process, calculate_6d_match,
                                 calculate_coverage, collision_detect,
                                 sample_2d_centers, detect_6d_grasp_multi,
@@ -71,9 +72,10 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
     # stop rot and zoom for validation
     batch_idx = -1
     with torch.no_grad():
-        for anchor_data, rgb, depth, grasppaths, gtdepth, fullpcs in tqdm(
+        for anchor_data, rgb, depth, grasppaths, gtdepth, fullpcs, cameras in tqdm(
                 val_data, desc='valid', ncols=80):
             batch_idx += 1
+            camera = cameras[0]
             rgb, depth, gtdepth = rgb.cuda(), depth.cuda(), gtdepth.cuda()
             # get scene points
             points, _, _ = val_data.dataset.helper.to_scene_points(
@@ -150,7 +152,7 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             grid_idxs = grid_idxs[None].expand(len(centers_t), -1, -1, -1)
             if args.adaptive_patch:
                 # adaptive radius
-                intrinsics = get_camera_intrinsic()
+                intrinsics = get_camera_intrinsic(camera)
                 fx = intrinsics[0, 0]
                 radius = torch.full((len(centers_t), ), 0.10, device='cuda')
                 # radius = 0.06 * torch.rand(len(centers_t), device='cuda') + 0.06
@@ -237,7 +239,8 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
 
             # get 6d grasp
             rect_gg.thetas = thetas
-            pred_grasp, pred_6d_gg = detect_6d_grasp_multi(thetas,
+            pred_grasp, pred_6d_gg = detect_6d_grasp_multi(camera,
+                                                           thetas,
                                                            widths_6d,
                                                            pred,
                                                            offset,
@@ -363,7 +366,10 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
 
     data_start = time()
     data_time = 0
-    for idxs, _, _, _, data_list in tqdm(train_data, desc='train', ncols=80):
+    for idxs, _, _, _, data_list, camera_list in tqdm(train_data,
+                                                      desc='train',
+                                                      ncols=80):
+        # print(camera_list)
         data_time += time() - data_start
         batch_idx += 1
 
@@ -581,15 +587,17 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
 
 
 def collate_fn(data):
-    index, rgb, depth, workspace, _ = zip(*data)
+    index, rgb, depth, workspace, _, camera = zip(*data)
     index = torch.from_numpy(np.array(index))
     rgb = torch.from_numpy(np.array(rgb))
     depth = torch.from_numpy(np.array(depth))
     workspace = torch.from_numpy(np.array(workspace))
     data_list = []
+    camera_list = []
     for i in range(len(data)):
-        data_list.append(data[i][-1])
-    return index, rgb, depth, workspace, data_list
+        data_list.append(data[i][-2])
+        camera_list.append(data[i][-1])
+    return index, rgb, depth, workspace, data_list, camera_list
 
 
 def seed_worker(worker_id):
@@ -613,28 +621,34 @@ def run():
 
     # Load Dataset
     logging.info('Loading Dataset...')
-    sceneIds = list(range(args.scene_l, args.scene_r))
-    Dataset = PartGraspDataset(args.scene_path, args.local_data_path, sceneIds,
-                               args.all_points_num)
+    sceneIds = list(range(args.scene_l, args.scene_r, args.scene_interval))
+    Dataset = PartGraspDataset(args.camera,
+                               args.scene_path,
+                               args.local_data_path,
+                               sceneIds,
+                               args.all_points_num,
+                               view_interval=args.view_interval)
     val_list = list(range(100, 101))
-    Val_Dataset = GraspnetPointDataset(args.all_points_num,
-                                       args.dataset_path,
-                                       args.scene_path,
-                                       args.fullpc_path,
-                                       args.gtdepth_path,
-                                       args.local_data_path,
-                                       val_list,
-                                       noise=args.noise,
-                                       sigma=args.sigma,
-                                       min_dis=args.min_dis,
-                                       ratio=args.ratio,
-                                       anchor_k=args.anchor_k,
-                                       anchor_z=args.anchor_z,
-                                       anchor_w=args.anchor_w_hggd,
-                                       grasp_count=args.grasp_count,
-                                       output_size=(args.input_w, args.input_h),
-                                       random_rotate=False,
-                                       random_zoom=False)
+    Val_Dataset = GraspnetPointDataset(
+        args.all_points_num,
+        default_camera if args.camera == 'mix' else args.camera,
+        args.dataset_path,
+        args.scene_path,
+        args.fullpc_path,
+        args.gtdepth_path,
+        args.local_data_path,
+        val_list,
+        noise=args.noise,
+        sigma=args.sigma,
+        min_dis=args.min_dis,
+        ratio=args.ratio,
+        anchor_k=args.anchor_k,
+        anchor_z=args.anchor_z,
+        anchor_w=args.anchor_w_hggd,
+        grasp_count=args.grasp_count,
+        output_size=(args.input_w, args.input_h),
+        random_rotate=False,
+        random_zoom=False)
 
     logging.info('Training size: {}'.format(len(Dataset)))
     logging.info('Validation size: {}'.format(len(Val_Dataset)))

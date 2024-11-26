@@ -296,7 +296,8 @@ def get_rotation(thetas, gammas, betas):
     return rotations
 
 
-def detect_6d_grasp_multi(thetas,
+def detect_6d_grasp_multi(camera,
+                          thetas,
                           widths_6d,
                           pred: torch.Tensor,
                           offset: torch.Tensor,
@@ -325,7 +326,7 @@ def detect_6d_grasp_multi(thetas,
     pred_gammas = norm_gammas * torch.pi / 2
     pred_betas = norm_betas * torch.pi / 2
     # get offset
-    intrinsics = get_camera_intrinsic()
+    intrinsics = get_camera_intrinsic(camera)
     pred_grasp, center_2ds, center_depths = faster_detect_6d(
         pred_gammas, pred_betas, offset, scores, local_centers, anchor_idxs,
         thetas, widths_6d, k, intrinsics)

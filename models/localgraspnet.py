@@ -30,8 +30,8 @@ from .resnet import BasicBlock, BottleNeck, HGGDResNet, RepSurfResNet, ResNet, C
 from .e2cnn_resnet import EquiResNet, EquiResBlock, EquiCoordResNet, equi_conv2d
 from .TVconv import MobileNetV2
 from .gradient_reversal import GradientReversal
-from .tinyvit import TinyVit
-from .cbam import ChannelAttention, SpatialAttention
+# from .tinyvit import TinyVit
+# from .cbam import ChannelAttention, SpatialAttention
 from mobile_sam import sam_model_registry, SamAutomaticMaskGenerator, SamPredictor
 
 eps = 1e-6

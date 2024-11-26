@@ -1,6 +1,6 @@
 import logging
 import os
-
+import random
 import cupoch
 import cv2
 import numpy as np
@@ -11,7 +11,7 @@ from torchvision.transforms import (ColorJitter, Compose, GaussianBlur,
 from tqdm import tqdm
 
 from .base_grasp_dataset import GraspDataset
-from .config import camera
+# from .config import camera
 from .utils import PointCloudHelper, fast_sample
 
 
@@ -28,6 +28,7 @@ def display_inlier_outlier(cloud, ind):
 class GraspnetAnchorDataset(GraspDataset):
 
     def __init__(self,
+                 camera,
                  labelroot,
                  graspnetroot,
                  fullpc_path,
@@ -51,6 +52,7 @@ class GraspnetAnchorDataset(GraspDataset):
                  view_num=256):
         logging.info('Using Graspnet dataset')
         # basic attributes
+        self.camera = camera
         self.trainning = True
         self.labelroot = labelroot
         self.graspnetroot = graspnetroot
@@ -128,7 +130,7 @@ class GraspnetPointDataset(GraspnetAnchorDataset):
         super().__init__(*args, **kwargs)
         # for pc convert
         self.all_points_num = all_points_num
-        self.helper = PointCloudHelper(self.all_points_num)
+        self.helper = PointCloudHelper(self.camera, self.all_points_num)
 
     def get_camera_pose(self, index):
         camera_pose = np.load(self.cameraposepath[index // self.viewnum])
@@ -163,7 +165,7 @@ class GraspnetPointDataset(GraspnetAnchorDataset):
 
         # get grasp path
         grasp_path = self.grasppath[index]
-        return anchor_data, rgb, depth, grasp_path, gt_depth, fullpc
+        return anchor_data, rgb, depth, grasp_path, gt_depth, fullpc, self.camera
 
 
 class GraspnetLocalDataset(GraspnetAnchorDataset):
@@ -171,7 +173,7 @@ class GraspnetLocalDataset(GraspnetAnchorDataset):
     def __init__(self, all_points_num, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.all_points_num = all_points_num
-        self.helper = PointCloudHelper(self.all_points_num)
+        self.helper = PointCloudHelper(self.camera, self.all_points_num)
 
         self.localdatapath = []
         self.collisionpath = []
@@ -202,16 +204,26 @@ class GraspnetLocalDataset(GraspnetAnchorDataset):
 
 class PartGraspDataset():
 
-    def __init__(self, graspnetroot, local_data_path, sceneIds, all_points_num):
+    def __init__(self,
+                 camera,
+                 graspnetroot,
+                 local_data_path,
+                 sceneIds,
+                 all_points_num,
+                 view_interval=1):
+        # if mixed, using realsense data path by default and keep them in the same dir
+        self.camera = camera
+        if self.camera == 'mix':
+            camera = 'realsense'
         self.local_data_path = local_data_path
         self.all_points_num = all_points_num
+        self.view_interval = view_interval
+        self.view_num = 256 // view_interval
         self.sceneIds = sceneIds
         self.sceneIds_str = ['scene_{}'.format(str(x)) for x in self.sceneIds]
         self.sceneIds_zfill = [
             'scene_{}'.format(str(x).zfill(4)) for x in self.sceneIds
         ]
-        self.helper = PointCloudHelper(self.all_points_num)
-
         self.localdatapath = []
         self.colorpath = []
         self.depthpath = []
@@ -219,13 +231,13 @@ class PartGraspDataset():
         self.scenename = []
 
         for x in tqdm(self.sceneIds_str, desc='Loading local data path...'):
-            for img_num in range(256):
+            for img_num in range(0, 256, view_interval):
                 self.localdatapath.append(
                     os.path.join(self.local_data_path, x,
                                  str(img_num) + '.npz'))
 
         for x in tqdm(self.sceneIds_zfill, desc='Loading data path...'):
-            for img_num in range(256):
+            for img_num in range(0, 256, view_interval):
                 self.colorpath.append(
                     os.path.join(graspnetroot, 'scenes', x, camera, 'rgb',
                                  str(img_num).zfill(4) + '.png'))
@@ -238,9 +250,9 @@ class PartGraspDataset():
                 self.scenename.append(x.strip())
 
     def get_camera_pose(self, index):
-        camera_pose = np.load(self.cameraposepath[index // 256])
-        align_mat = np.load(self.alignmatpath[index // 256])
-        return align_mat @ camera_pose[index % 256]
+        camera_pose = np.load(self.cameraposepath[index // self.view_num])
+        align_mat = np.load(self.alignmatpath[index // self.view_num])
+        return align_mat @ camera_pose[index % self.view_num]
 
     def scene_list(self):
         return self.scenename
@@ -267,5 +279,9 @@ class PartGraspDataset():
         workspace = np.array([x1, y1, x2, y2])
 
         local_path = self.localdatapath[index]
+        camera = 'realsense'
+        if self.camera == 'mix' and random.random() > 0.5:
+            camera = 'kinect'
+            local_path = local_path.replace('realsense', 'kinect')
         local_data = dict(np.load(local_path, allow_pickle=True))
-        return index, rgb, depth, workspace, local_data
+        return index, rgb, depth, workspace, local_data, camera
