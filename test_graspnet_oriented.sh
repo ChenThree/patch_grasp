@@ -8,10 +8,10 @@ CUDA_VISIBLE_DEVICES=0 python test_graspnet_oriented.py \
 --norm-space \
 --patch-size 64 \
 --patch-only \
---scene-l 130 \
---scene-r 160 \
+--scene-l 160 \
+--scene-r 190 \
 --embed-dim 256 \
---mode bevfusion \
+--mode coordresnet \
 --model-type small \
 --use-info \
 --anchor-k 6 \
@@ -29,6 +29,6 @@ CUDA_VISIBLE_DEVICES=0 python test_graspnet_oriented.py \
 --fullpc-path '/data/grasp_group/graspnet_fullpc' \
 --gtdepth-path '/data/grasp_group/graspnet_fullpc_singleview_realsense' \
 --local-data-path '/ssd1/grasp_group/local_data_randomwd_gth_realsense' \
---checkpoint-path 'logs/240726_015745_graspnet_adapt_norm_bevcbamfusion_randsize_realsense/epoch_6_acc_0.946_cover_0.814' \
+--checkpoint-path '//home/robolab/grasp_group/patchgrasp/logs/250525_193626_graspnet_adapt_norm_coordresnet-node_randsize_realsense/epoch_6_acc_0.944_cover_0.809' \
 --dump-dir 'pred/test_patch' \
---description 'rgbxyz_adapt_norm_bevcbamfusion_logw_randsize_realsense_top10_targetsimilar'
+--description 'adapt_norm_coordresnet-node_randsize_realsense_top10_targetnovel'

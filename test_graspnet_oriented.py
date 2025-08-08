@@ -171,6 +171,7 @@ def inference():
     sceneIds = list(range(args.scene_l, args.scene_r))
     # Create Dataset and Dataloader
     test_dataset = GraspnetPointDataset(args.all_points_num,
+                                        camera,
                                         args.dataset_path,
                                         args.scene_path,
                                         args.fullpc_path,
@@ -254,9 +255,8 @@ def inference():
     sum_grasp_num = 0
     sum_grasp_width = 0
     with torch.no_grad():
-        for _, rgb, depth, grasppaths, gtdepth, fullpcs in tqdm(test_data,
-                                                                desc='test',
-                                                                ncols=80):
+        for _, rgb, depth, grasppaths, gtdepth, fullpcs, cameras in tqdm(
+                test_data, desc='test', ncols=80):
             batch_idx += 1
 
             rgb, depth, gtdepth = rgb.cuda(), depth.cuda(), gtdepth.cuda()
@@ -451,6 +451,7 @@ def inference():
 
                 # detect 6d grasp from 2d output and 6d output
                 pred_grasp, pred_6d_gg = detect_6d_grasp_multi(
+                    camera,
                     thetas,
                     widths_6d,
                     pred,

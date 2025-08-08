@@ -86,6 +86,9 @@ parser.add_argument('--use-patchpc', action='store_true')
 parser.add_argument('--use-info',
                     action='store_true',
                     help='wheter use patch-pc to train')
+parser.add_argument('--use-grl',
+                    action='store_true',
+                    help='wheter use grl to train')
 parser.add_argument('--use-vanilla-coord',
                     action='store_true',
                     help='wheter use vanilla xy grid to train')
@@ -254,6 +257,7 @@ def inference():
     sceneIds = list(range(args.scene_l, args.scene_r))
     # Create Dataset and Dataloader
     test_dataset = GraspnetPointDataset(args.all_points_num,
+                                        camera,
                                         args.dataset_path,
                                         args.scene_path,
                                         args.fullpc_path,
@@ -290,7 +294,8 @@ def inference():
                                       mode=args.mode,
                                       model_type=args.model_type,
                                       xyz_mode=args.xyz_mode,
-                                      use_info=args.use_info)
+                                      use_info=args.use_info,
+                                      use_grl=args.use_grl)
         x = torch.randn((48, 64, 64, 6), device='cuda')
         macs, params = clever_format(profile(localnet.cuda(), inputs=(x, )),
                                      '%.3f')
@@ -344,7 +349,7 @@ def inference():
     if save_features:
         total_features = []
     with torch.no_grad():
-        for anchor_data, rgb, depth, grasppaths, gtdepth, fullpcs in tqdm(
+        for anchor_data, rgb, depth, grasppaths, gtdepth, fullpcs, cameras in tqdm(
                 test_data, desc='test', ncols=80):
             batch_idx += 1
 
@@ -564,7 +569,8 @@ def inference():
                                                       rotation_num=1)
 
                 # detect 6d grasp from 2d output and 6d output
-                pred_grasp, pred_6d_gg = detect_6d_grasp_multi(thetas,
+                pred_grasp, pred_6d_gg = detect_6d_grasp_multi(camera,
+                                                               thetas,
                                                                widths_6d,
                                                                pred,
                                                                offset,
@@ -760,4 +766,4 @@ if __name__ == '__main__':
     logging.getLogger('').addHandler(console)
 
     inference()
-    # evaluate(save_folder, multi_scale=args.multi_scale)
+    evaluate(save_folder, multi_scale=args.multi_scale)

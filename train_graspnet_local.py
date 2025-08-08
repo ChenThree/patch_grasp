@@ -447,8 +447,12 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
                                           mode='nearest').permute(0, 2, 3, 1)
         # network
         if args.patch_only:
-            features, pred, offset, theta_cls, theta_offset, width_reg = localnet(
-                local_patches)
+            if args.use_grl:
+                features, pred, offset, theta_cls, theta_offset, width_reg, source_cls = localnet(
+                    local_patches)
+            else:
+                features, pred, offset, theta_cls, theta_offset, width_reg = localnet(
+                    local_patches)
         else:
             if args.use_fullpc:
                 input_pcs = local_gtpcs
@@ -457,8 +461,12 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
                                                6).contiguous()
             else:
                 input_pcs = local_partialpcs
-            features, pred, offset, theta_cls, theta_offset, width_reg = localnet(
-                input_pcs, local_patches)
+            if args.use_grl:
+                features, pred, offset, theta_cls, theta_offset, width_reg, source_cls = localnet(
+                    input_pcs, local_patches)
+            else:
+                features, pred, offset, theta_cls, theta_offset, width_reg = localnet(
+                    input_pcs, local_patches)
 
         # cal valid center num
         total_center_num += len(gg_labels)
@@ -512,8 +520,18 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
                                                             grasp_info,
                                                             anchors,
                                                             args=args)
-        # suppress offset_loss
+
         loss = multi_cls_loss + offset_loss + theta_loss
+
+        # calculate source cls loss
+        if args.use_grl:
+            source_label = np.array([x == 'realsense' for x in camera_list])
+            source_label = torch.from_numpy(source_label).cuda()
+            source_label = source_label[:, None].repeat(
+                1, args.center_num).flatten().long()
+            # print(source_cls.shape, source_label.shape)
+            grl_loss = F.cross_entropy(source_cls, source_label)
+            loss += grl_loss
 
         # backward every step
         loss.backward()
@@ -529,6 +547,8 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
         sum_theta_loss += theta_loss.item()
         sum_local_loss += multi_cls_loss.item()
         sum_offset_loss += offset_loss.item()
+        if args.use_grl:
+            sum_domain_loss += grl_loss.item()
         for key in theta_losses:
             sum_theta_loss_d[key] += theta_losses[key].item()
 
@@ -551,6 +571,9 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
             logging.info(
                 f'multi_cls_loss: {sum_local_loss / log_batch_cnt:.4f}')
             logging.info(f'offset_loss: {sum_offset_loss / log_batch_cnt:.4f}')
+            if args.use_grl:
+                logging.info(
+                    f'sum_domain_loss: {sum_domain_loss / log_batch_cnt:.4f}')
             logging.info(
                 f'valid center == {valid_center_num / total_center_num:.2f}')
             # reset loss stat
@@ -566,6 +589,8 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
         results['loss'] += theta_loss.item()
         results['loss'] += multi_cls_loss.item() + offset_loss.item()
         results['theta_loss'] += theta_loss.item()
+        if args.use_grl:
+            results['domain_loss'] += grl_loss.item()
         for key, value in theta_losses.items():
             if key not in results['losses']:
                 results['losses'][key] = 0
@@ -581,6 +606,7 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
     results['theta_loss'] /= batch_idx
     for key in results['losses']:
         results['losses'][key] /= batch_idx
+    results['domain_loss'] /= batch_idx
     results['multi_cls_loss'] /= batch_idx
     results['offset_loss'] /= batch_idx
     return results
@@ -670,7 +696,8 @@ def run():
                                       mode=args.mode,
                                       model_type=args.model_type,
                                       xyz_mode=args.xyz_mode,
-                                      use_info=args.use_info)
+                                      use_info=args.use_info,
+                                      use_grl=args.use_grl)
         x = torch.randn((48, 64, 64, 6), device='cuda')
         macs, params = clever_format(profile(localnet.cuda(), inputs=(x, )),
                                      '%.3f')
@@ -798,6 +825,9 @@ def run():
                           epoch)
             for n, l in train_results['losses'].items():
                 tb.add_scalar('train_loss/' + n, l, epoch)
+            if args.use_grl:
+                tb.add_scalar('train_loss/domain_loss',
+                              train_results['domain_loss'], epoch)
             tb.add_scalar('train_loss/multi_cls_loss',
                           train_results['multi_cls_loss'], epoch)
             tb.add_scalar('train_loss/offset_loss',

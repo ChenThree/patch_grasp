@@ -32,7 +32,7 @@ from .TVconv import MobileNetV2
 from .gradient_reversal import GradientReversal
 # from .tinyvit import TinyVit
 # from .cbam import ChannelAttention, SpatialAttention
-from mobile_sam import sam_model_registry, SamAutomaticMaskGenerator, SamPredictor
+# from mobile_sam import sam_model_registry, SamAutomaticMaskGenerator, SamPredictor
 
 eps = 1e-6
 
@@ -277,6 +277,7 @@ class PatchMultiGraspNet(nn.Module):
                  xyz_mode=None,
                  use_sam=False,
                  use_info=False,
+                 use_grl=False,
                  pool='avg'):
         super().__init__()
         self.anchor_w = anchor_w
@@ -289,6 +290,7 @@ class PatchMultiGraspNet(nn.Module):
         self.use_info = use_info
         self.use_sam = use_sam
         self.pool = pool
+        self.use_grl = use_grl
         assert pool in ['avg', 'max', 'linear']
 
         logging.info(f'Localnet use_info is set to {use_info}')
@@ -339,9 +341,9 @@ class PatchMultiGraspNet(nn.Module):
                 'resnet', 'coordresnet', 'repsurfresnet', 'e2cnnresnet',
                 'e2cnncoordresnet'
         ]:
-            num_planes = [feat_dim // 2**(3 - i) for i in range(4)]
             blocks_dict = {
                 'tiny': BasicBlock,
+                'tiny-bottleneck': BottleNeck,
                 'small': BasicBlock,
                 'small-bottleneck': BottleNeck,
                 'base': BottleNeck,
@@ -349,12 +351,19 @@ class PatchMultiGraspNet(nn.Module):
             }
             num_blocks_dict = {
                 'tiny': [1, 1, 1, 1],
+                'tiny-bottleneck': [1, 1, 1, 1],
                 'small': [2, 2, 2, 2],
                 'small-bottleneck': [2, 2, 2, 2],
                 'base': [3, 3, 9, 3],
                 'large': [3, 3, 27, 3]
             }
+            block_type = blocks_dict[model_type]
             num_blocks = num_blocks_dict[model_type]
+            # to keep the final feat_dim equal
+            if block_type is BottleNeck:
+                num_planes = [feat_dim // 2**(5 - i) for i in range(4)]
+            else:
+                num_planes = [feat_dim // 2**(3 - i) for i in range(4)]
             channels_str = ', '.join(list(map(str, num_planes)))
             logging.info(f'Patchnet channels: ({channels_str})')
             blocks_str = ', '.join(list(map(str, num_blocks)))
@@ -362,16 +371,17 @@ class PatchMultiGraspNet(nn.Module):
             if mode == 'repsurfresnet':
                 repsurf_mode = 'sample'
                 logging.info(f'Using repsurf mode == {repsurf_mode}')
-                self.backbone = RepSurfResNet(blocks_dict[model_type],
+                self.backbone = RepSurfResNet(block_type,
                                               in_dim=self.patch_dim,
                                               num_planes=num_planes,
                                               num_blocks=num_blocks,
                                               mode=repsurf_mode)
             elif mode == 'coordresnet':
-                self.backbone = CoordResNet(blocks_dict[model_type],
+                self.backbone = CoordResNet(block_type,
                                             in_dim=self.patch_dim,
                                             num_planes=num_planes,
-                                            num_blocks=num_blocks)
+                                            num_blocks=num_blocks,
+                                            dedifferential=True)
             elif mode == 'e2cnnresnet':
                 N = 8
                 self.backbone = EquiResNet(EquiResBlock,
@@ -389,12 +399,10 @@ class PatchMultiGraspNet(nn.Module):
                                                 N=N,
                                                 channel_mul=channel_mul)
             else:
-                self.backbone = ResNet(blocks_dict[model_type],
+                self.backbone = ResNet(block_type,
                                        in_dim=self.patch_dim,
                                        num_planes=num_planes,
                                        num_blocks=num_blocks)
-            if blocks_dict[model_type] is BottleNeck:
-                feat_dim *= 4
         elif mode == 'mobilenet':
             width_dict = {'tiny': 0.5, 'small': 0.8, 'base': 1.0}
             self.backbone = MobileNetV2(in_dim=self.patch_dim,
@@ -544,6 +552,12 @@ class PatchMultiGraspNet(nn.Module):
         self.width_reg = nn.Sequential(LinearLNReLU(feat_dim, neck_dim),
                                        nn.Dropout(dropout_p),
                                        nn.Linear(neck_dim, theta_k_cls))
+
+        if self.use_grl:
+            self.grl_layer = nn.Sequential(GradientReversal(alpha=1.0),
+                                           LinearLNReLU(feat_dim, neck_dim),
+                                           nn.Dropout(dropout_p),
+                                           nn.Linear(neck_dim, 2))
 
         if self.anchor_upsample:
             # grasp detection as super resolution
@@ -721,6 +735,9 @@ class PatchMultiGraspNet(nn.Module):
                 f = self.feat_layer(f, torch.cat([f, info], 1))
             pred = self.anchor_cls(f)
             offset = self.offset_reg(f).view(-1, self.k_cls, 3)
+        if self.use_grl and self.training:
+            source_cls = self.grl_layer(f)
+            return features, pred, offset, theta_cls, theta_offset, width_reg, source_cls
         return features, pred, offset, theta_cls, theta_offset, width_reg
 
 
