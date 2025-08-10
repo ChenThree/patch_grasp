@@ -251,11 +251,11 @@ def process(epoch, train_data: torch.utils.data.DataLoader, args):
             intrinsics = get_camera_intrinsic()
             fx = intrinsics[0, 0]
             # using varying grasp widths
-            # radius = torch.from_numpy(random_grasp_widths_mask).to(
-            #     dtype=torch.float32, device='cuda')
-            radius = torch.full((len(centers_t), ),
-                                gripper_width,
-                                device='cuda')
+            radius = torch.from_numpy(random_grasp_widths_mask).to(
+                dtype=torch.float32, device='cuda')
+            # radius = torch.full((len(centers_t), ),
+            #                     gripper_width,
+            #                     device='cuda')
             radius *= 2 * fx / valid_local_centers[0][:, 2]  # in ori image
             grid_idxs = grid_idxs * radius[:, None, None,
                                            None]  # B, S, S, 2 * B, 1, 1, 1
