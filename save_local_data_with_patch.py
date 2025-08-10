@@ -22,7 +22,7 @@ with_pc = True
 # our gripper setting, all following hyperparameters should be changed in the same time
 gripper_width = 0.10  # make -1 < log(width) < 1
 anchor_z = 20.0  # set due to data set grasp pos distribution
-alpha = 0.01  # norm grasp space center range in meter
+alpha = 0.02  # norm grasp space center range in meter
 random_size = True  # (0.5, 1.5)
 beta = 0.10  # patch size (beta / 2, beta) in meter
 # larger -> larger perceptive region, samller -> better preserver regional features
@@ -34,23 +34,23 @@ parser.add_argument('--batch-size', type=int, default=1)
 
 # dataset
 parser.add_argument('--scene-l', type=int, default=0)
-parser.add_argument('--scene-r', type=int, default=101)
+parser.add_argument('--scene-r', type=int, default=1)
 parser.add_argument('--grasp-count', type=int, default=5000)
 parser.add_argument('--num-workers', type=int, default=4)
 parser.add_argument('--dataset-path',
                     type=str,
-                    default=f'/data/grasp_group/6dto2drefine_{camera}_dense')
+                    default=f'/ssd/grasp_group/6dto2drefine_{camera}_dense')
 parser.add_argument('--scene-path',
                     type=str,
-                    default='/ssd1/grasp_group/graspnet')
+                    default='/ssd/grasp_group/graspnet')
 parser.add_argument('--fullpc-path',
                     type=str,
-                    default='/data/grasp_group/graspnet_fullpc/',
+                    default='/ssd/grasp_group/graspnet_fullpc/',
                     help='Path to fullpc dataset')
 parser.add_argument(
     '--gtdepth-path',
     type=str,
-    default='/data/grasp_group/graspnet_fullpc_singleview_realsense/',
+    default='/ssd/grasp_group/graspnet_fullpc_singleview_realsense/',
     help='Path to gtdepth dataset')
 parser.add_argument('--local-data-path',
                     type=str,
@@ -84,10 +84,10 @@ parser.add_argument('--patch-size', type=int, default=64)
 mask_str = location
 adapt_str = '_adapt' if adaptive_patch else ''
 size_str = f'rand{beta}' if random_size else f'{beta}'
-dir_name = f'local_{camera}{adapt_str}_{mask_str}_{alpha}-{size_str}_512x64'
+dir_name = f'test_local_{camera}{adapt_str}_{mask_str}_{alpha}-{size_str}_512x64'
 parser.add_argument('--savedir',
                     type=str,
-                    default=f'/data/grasp_group/{dir_name}',
+                    default=f'/ssd/grasp_group/{dir_name}',
                     help='Data saving directory')
 parser.add_argument('--logdir',
                     type=str,
@@ -134,7 +134,7 @@ def process(epoch, train_data: torch.utils.data.DataLoader, args):
     # log loss stat
     batch_idx = -1
     valid_center_num = 0
-    for anchor_data, rgbs, depths, grasppaths, gtdepths, fullpcs in tqdm(
+    for anchor_data, rgbs, depths, grasppaths, gtdepths, fullpcs, cameras in tqdm(
             train_data, desc='train', ncols=80):
         batch_idx += 1
         # get scene points and xyz maps
@@ -250,9 +250,12 @@ def process(epoch, train_data: torch.utils.data.DataLoader, args):
             # adaptive radius
             intrinsics = get_camera_intrinsic()
             fx = intrinsics[0, 0]
-            radius = torch.from_numpy(random_grasp_widths_mask).to(
-                dtype=torch.float32, device='cuda')
-            # radius = torch.full((len(centers_t), ), 0.10, device='cuda')
+            # using varying grasp widths
+            # radius = torch.from_numpy(random_grasp_widths_mask).to(
+            #     dtype=torch.float32, device='cuda')
+            radius = torch.full((len(centers_t), ),
+                                gripper_width,
+                                device='cuda')
             radius *= 2 * fx / valid_local_centers[0][:, 2]  # in ori image
             grid_idxs = grid_idxs * radius[:, None, None,
                                            None]  # B, S, S, 2 * B, 1, 1, 1
@@ -389,6 +392,7 @@ def run():
     sceneIds = list(range(args.scene_l, args.scene_r))
     Dataset = GraspnetPointDataset(
         args.all_points_num,
+        camera,
         args.dataset_path,
         args.scene_path,
         args.fullpc_path,
