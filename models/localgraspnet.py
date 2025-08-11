@@ -16,6 +16,7 @@ import matplotlib
 from e2cnn import gspaces
 
 from .convnext import ConvNeXt
+from .efficientnet import EfficientNet
 # from .dcn import InternImage
 from .minfcnn import MinkowskiFCNN
 from .mixer import MLPMixer, Permutator
@@ -403,6 +404,8 @@ class PatchMultiGraspNet(nn.Module):
                                        in_dim=self.patch_dim,
                                        num_planes=num_planes,
                                        num_blocks=num_blocks)
+        elif mode == 'efficientnet':
+            self.backbone = EfficientNet()
         elif mode == 'mobilenet':
             width_dict = {'tiny': 0.5, 'small': 0.8, 'base': 1.0}
             self.backbone = MobileNetV2(in_dim=self.patch_dim,
