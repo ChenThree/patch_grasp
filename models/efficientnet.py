@@ -11,9 +11,8 @@ class EfficientNet(nn.Module):
     def __init__(
         self,
         model_type='small',
-        embed_dim=1024,
+        embed_dim=256,
         stochastic_depth_prob=0.2,
-        **kwargs,
     ):
         """EfficientNet V1 and V2 main class.
 
@@ -29,6 +28,22 @@ class EfficientNet(nn.Module):
 
         inverted_residual_settings = {
             'small': [
+                FusedMBConvConfig(1, 3, 1, 12, 12, 1),
+                FusedMBConvConfig(4, 3, 2, 12, 24, 2),
+                FusedMBConvConfig(4, 3, 2, 24, 32, 2),
+                MBConvConfig(4, 3, 2, 32, 64, 2),
+                MBConvConfig(6, 3, 1, 64, 80, 4),
+                MBConvConfig(6, 3, 2, 80, 128, 8),
+            ],
+            'medium': [
+                FusedMBConvConfig(1, 3, 1, 12, 12, 2),
+                FusedMBConvConfig(4, 3, 2, 12, 24, 4),
+                FusedMBConvConfig(4, 3, 2, 24, 32, 4),
+                MBConvConfig(4, 3, 2, 32, 64, 6),
+                MBConvConfig(6, 3, 1, 64, 80, 9),
+                MBConvConfig(6, 3, 2, 80, 128, 15),
+            ],
+            'base': [
                 FusedMBConvConfig(1, 3, 1, 24, 24, 2),
                 FusedMBConvConfig(4, 3, 2, 24, 48, 4),
                 FusedMBConvConfig(4, 3, 2, 48, 64, 4),
@@ -40,30 +55,38 @@ class EfficientNet(nn.Module):
         inverted_residual_setting = inverted_residual_settings[model_type]
         norm_layer = nn.BatchNorm2d
 
-        layers = []
+        rgb_layers = []
+        xyz_layers = []
 
         # building first layer
         firstconv_output_channels = inverted_residual_setting[0].input_channels
-        layers.append(
-            Conv2dNormActivation(6,
-                                 firstconv_output_channels,
-                                 kernel_size=3,
-                                 stride=1,
-                                 norm_layer=norm_layer,
-                                 activation_layer=nn.SiLU))
+        self.rgbd_stem = Conv2dNormActivation(3,
+                                              firstconv_output_channels,
+                                              kernel_size=3,
+                                              stride=1,
+                                              norm_layer=norm_layer,
+                                              activation_layer=nn.SiLU)
+        self.xyz_stem = Conv2dNormActivation(3,
+                                             firstconv_output_channels,
+                                             kernel_size=3,
+                                             stride=1,
+                                             norm_layer=norm_layer,
+                                             activation_layer=nn.SiLU)
 
         # building inverted residual blocks
         total_stage_blocks = sum(cnf.num_layers
                                  for cnf in inverted_residual_setting)
         stage_block_id = 0
+        rgb_factor = 4
         for cnf in inverted_residual_setting:
-            stage = []
+            rgb_stage = []
+            xyz_stage = []
             for _ in range(cnf.num_layers):
                 # copy to avoid modifications. shallow copy is enough
                 block_cnf = copy.copy(cnf)
 
                 # overwrite info if not the first conv in the stage
-                if stage:
+                if rgb_stage:
                     block_cnf.input_channels = block_cnf.out_channels
                     block_cnf.stride = 1
 
@@ -71,15 +94,45 @@ class EfficientNet(nn.Module):
                 sd_prob = stochastic_depth_prob * float(
                     stage_block_id) / total_stage_blocks
 
-                stage.append(block_cnf.block(block_cnf, sd_prob, norm_layer))
+                rgb_block_cnf = copy.copy(block_cnf)
+                rgb_block_cnf.input_channels //= rgb_factor
+                rgb_block_cnf.out_channels //= rgb_factor
+                rgb_stage.extend([
+                    Conv2dNormActivation(
+                        block_cnf.input_channels,
+                        rgb_block_cnf.input_channels,
+                        kernel_size=1,
+                        norm_layer=norm_layer,
+                        activation_layer=nn.SiLU,
+                    ),
+                    block_cnf.block(rgb_block_cnf, sd_prob, norm_layer),
+                    Conv2dNormActivation(
+                        rgb_block_cnf.out_channels,
+                        block_cnf.out_channels,
+                        kernel_size=1,
+                        norm_layer=norm_layer,
+                        activation_layer=nn.SiLU,
+                    ),
+                ])
+                xyz_stage.append(block_cnf.block(block_cnf, sd_prob,
+                                                 norm_layer))
                 stage_block_id += 1
 
-            layers.append(nn.Sequential(*stage))
+            rgb_layers.append(nn.Sequential(*rgb_stage))
+            xyz_layers.append(nn.Sequential(*xyz_stage))
 
         # building last several layers
         lastconv_input_channels = inverted_residual_setting[-1].out_channels
         lastconv_output_channels = embed_dim if embed_dim is not None else 4 * lastconv_input_channels
-        layers.append(
+        rgb_layers.append(
+            Conv2dNormActivation(
+                lastconv_input_channels,
+                lastconv_output_channels,
+                kernel_size=1,
+                norm_layer=norm_layer,
+                activation_layer=nn.SiLU,
+            ))
+        xyz_layers.append(
             Conv2dNormActivation(
                 lastconv_input_channels,
                 lastconv_output_channels,
@@ -88,14 +141,22 @@ class EfficientNet(nn.Module):
                 activation_layer=nn.SiLU,
             ))
 
-        self.features = nn.Sequential(*layers)
+        self.rgb_features = nn.Sequential(*rgb_layers)
+        self.xyz_features = nn.Sequential(*xyz_layers)
 
     def forward(self, x):
-        # x = self.features(x)
-        for layer in self.features:
-            x = layer(x)
-            print(x.shape)
-        return x
+        # feature stem
+        # print(x.shape)
+        x_rgb = self.rgbd_stem(x[:, :3])
+        x_xyz = self.xyz_stem(x[:, 3:])
+        # x = torch.cat([x_rgb, x_xyz], dim=1)
+        x = x_rgb + x_xyz
+        for rgb_layer, xyz_layer in zip(self.rgb_features, self.xyz_features):
+            x_rgb = rgb_layer(x_rgb)
+            x_xyz = xyz_layer(x_xyz)
+            x_xyz = x_xyz + x_rgb
+            # print(x.shape)
+        return x_xyz
 
 
 if __name__ == '__main__':
