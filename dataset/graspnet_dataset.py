@@ -1,5 +1,6 @@
 import logging
 import os
+import zipfile
 import random
 import cupoch
 import cv2
@@ -283,5 +284,8 @@ class PartGraspDataset():
         if self.camera == 'mix' and random.random() > 0.5:
             camera = 'kinect'
             local_path = local_path.replace('realsense', 'kinect')
-        local_data = dict(np.load(local_path, allow_pickle=True))
+        try:
+            local_data = dict(np.load(local_path, allow_pickle=True))
+        except zipfile.BadZipFile:
+            print('npz load error:', local_path)
         return index, rgb, depth, workspace, local_data, camera
