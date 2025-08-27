@@ -327,7 +327,8 @@ def parse_args():
 
 def prepare_torch(args):
     # multiprocess
-    # mp.set_start_method('spawn')
+    # mp.set_start_method('forkserver')
+    # torch.multiprocessing.set_start_method('spawn')
     # set torch and gpu setting
     np.set_printoptions(precision=4, suppress=True)
     torch.set_printoptions(precision=4, sci_mode=False)
