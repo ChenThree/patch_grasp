@@ -675,7 +675,7 @@ def run():
         output_size=(args.input_w, args.input_h),
         random_rotate=False,
         random_zoom=False,
-        view_num=1)
+        view_num=5)
 
     logging.info('Training size: {}'.format(len(Dataset)))
     logging.info('Validation size: {}'.format(len(Val_Dataset)))
@@ -724,8 +724,8 @@ def run():
     # load checkpoint and anchors
     if args.checkpoint is not None:
         ckpt = torch.load(args.checkpoint)
-        localnet.load_state_dict(ckpt['local'])
-        logging.info('Loaded 6d checkpoint!')
+        # localnet.load_state_dict(ckpt['local'])
+        # logging.info('Loaded 6d checkpoint!')
     # load saved anchors or running anchor shifting
     basic_ranges = torch.linspace(-1, 1, args.anchor_num + 1).cuda()
     basic_anchors = (basic_ranges[1:] + basic_ranges[:-1]) / 2
