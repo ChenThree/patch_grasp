@@ -405,7 +405,9 @@ class PatchMultiGraspNet(nn.Module):
                                        num_planes=num_planes,
                                        num_blocks=num_blocks)
         elif mode == 'efficientnet':
-            self.backbone = EfficientNet()
+            self.backbone = EfficientNet(model_type=model_type,
+                                         embed_dim=feat_dim,
+                                         coord_gated=False)
         elif mode == 'mobilenet':
             width_dict = {'tiny': 0.5, 'small': 0.8, 'base': 1.0}
             self.backbone = MobileNetV2(in_dim=self.patch_dim,

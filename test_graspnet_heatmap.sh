@@ -8,11 +8,12 @@ CUDA_VISIBLE_DEVICES=0 python test_graspnet_heatmap.py \
 --norm-space \
 --patch-size 64 \
 --patch-only \
---scene-l 160 \
---scene-r 190 \
---embed-dim 1024 \
+--scene-l 100 \
+--scene-r 130 \
+--embed-dim 256 \
 --mode coordresnet \
---model-type small-bottleneck \
+--model-type small \
+--use-fullpc \
 --use-info \
 --anchor-k 6 \
 --anchor-z 20 \
@@ -31,6 +32,7 @@ CUDA_VISIBLE_DEVICES=0 python test_graspnet_heatmap.py \
 --gtdepth-path '/data/grasp_group/graspnet_fullpc_singleview_realsense' \
 --local-data-path '/ssd1/grasp_group/local_data_randomwd_gth_realsense' \
 --heatmap-checkpoint-path 'checkpoints/graspnet_hggd_realsense' \
---checkpoint-path 'logs/250805_135522_graspnet_adapt_norm_coordresnet_1024smallbn_realsense/epoch_8_acc_0.945_cover_0.817' \
+--checkpoint-path 'logs/250911_162043_graspnet_adapt_norm_coordresnet_oracle_realsense/epoch_8_acc_0.637_cover_0.601' \
 --dump-dir 'pred/test_patch1' \
---description 'graspnet_adapt_norm_coordresnet_1024smallbn_realsense_novel'
+--description 'graspnet_adapt_norm_coordresnet_oracle_realsense_seen
+'

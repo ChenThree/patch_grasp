@@ -6,9 +6,9 @@ CUDA_VISIBLE_DEVICES=0 python train_graspnet_local.py \
 --save-freq 1 \
 --scene-interval 1 \
 --view-interval 1 \
---batch-size 4 \
+--batch-size 2 \
 --center-num 256 \
---step-cnt 2 \
+--step-cnt 4 \
 --lr 1e-2 \
 --camera 'realsense' \
 --adaptive-patch \
@@ -16,8 +16,9 @@ CUDA_VISIBLE_DEVICES=0 python train_graspnet_local.py \
 --patch-only \
 --mode coordresnet \
 --model-type small \
---use-info \
+--use-fullpc \
 --embed-dim 256 \
+--use-info \
 --patch-size 64 \
 --group-num 512 \
 --scene-l 0 \
@@ -36,11 +37,11 @@ CUDA_VISIBLE_DEVICES=0 python train_graspnet_local.py \
 --local-grasp-num 500 \
 --grasp-count 5000 \
 --optim 'adamw' \
---dataset-path '/data/grasp_group/6dto2drefine_realsense_dense' \
+--dataset-path '/data/grasp_group/6dto2drefine_realsense' \
 --scene-path '/ssd1/grasp_group/graspnet' \
 --fullpc-path '/data/grasp_group/graspnet_fullpc' \
 --gtdepth-path '/data/grasp_group/graspnet_fullpc_singleview_realsense' \
 --local-data-path '/ssd2/grasp_group/local_realsense_adapt_obj_0.02-rand0.1_512x64' \
---description 'graspnet_adapt_norm_coordresnet_small_realsense' \
+--description 'graspnet_adapt_norm_coordresnet_oracle_realsense' \
 --hggd-checkpoint './checkpoints/graspnet_hggd_realsense' \
 --checkpoint 'logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_realsense/epoch_9_acc_0.946_cover_0.813'
