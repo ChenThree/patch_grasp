@@ -11,7 +11,7 @@ Point-PN is now available as a lightweight backbone option in `PointMultiGraspNe
 **Usage:**
 
 ```bash
-python train_local.py --mode pointpn --embed-dim 48 ...
+python train.py --mode pointpn --embed-dim 48 ...
 ```
 
 ### Point-NN Integration (Non-parametric)
@@ -22,10 +22,10 @@ Point-NN is supported as a non-parametric backbone with optional prototype-based
 
 ```bash
 # Basic Point-NN
-python train_local.py --mode pointnn --embed-dim 72 ...
+python train.py --mode pointnn --embed-dim 72 ...
 
 # With prototype soft regression
-python train_local_nn.py --mode pointnn ...
+python train_nn.py --mode pointnn ...
 ```
 
 ## Quick Start
@@ -47,22 +47,22 @@ python test_pointnn_grasp.py
 
 ```bash
 # 1. PointMLP (default)
-python train_local.py --mode pointmlp --embed-dim 256 ...
+python train.py --mode pointmlp --embed-dim 256 ...
 
 # 2. Point-PN (lightweight)
-python train_local.py --mode pointpn --embed-dim 48 ...
+python train.py --mode pointpn --embed-dim 48 ...
 
 # 3. Point-NN (non-parametric)
-python train_local.py --mode pointnn --embed-dim 72 ...
+python train.py --mode pointnn --embed-dim 72 ...
 ```
 
 ## Backbone Comparison
 
 | Backbone     | Mode          | Parameters | Feature Dim | Training Script                                           |
 | ------------ | ------------- | ---------- | ----------- | --------------------------------------------------------- |
-| PointMLP     | `pointmlp`    | ~107K      | 256         | `train_local.py`                                 |
-| **Point-PN** | **`pointpn`** | **~31K**   | **72**      | **`train_local.py`**                             |
-| Point-NN     | `pointnn`     | ~4K        | 1152        | `train_local.py` or `train_local_nn.py` |
+| PointMLP     | `pointmlp`    | ~107K      | 256         | `train.py`                                 |
+| **Point-PN** | **`pointpn`** | **~31K**   | **72**      | **`train.py`**                             |
+| Point-NN     | `pointnn`     | ~4K        | 1152        | `train.py` or `train_nn.py` |
 
 ## Usage Examples
 
@@ -127,9 +127,9 @@ models/
 └── localgraspnet_nn.py           # PointNNMultiGraspNet with prototype soft regression
 
 Training:
-├── train_local.py       # Universal training script (pointmlp/pointpn/pointnn)
-├── train_local_nn.py    # Training with memory bank (for prototype soft regression)
-└── train_local_nn.sh    # Launcher for Point-NN with prototype
+├── train.py       # Universal training script (pointmlp/pointpn/pointnn)
+├── train_nn.py    # Training with memory bank (for prototype soft regression)
+└── train_nn.sh    # Launcher for Point-NN with prototype
 
 Tests:
 ├── test_pointpn_grasp.py         # Point-PN test suite
@@ -147,7 +147,7 @@ Docs:
 
 | Feature              | Point-PN                  | Point-NN                                                  |
 | -------------------- | ------------------------- | --------------------------------------------------------- |
-| Training Script      | `train_local.py` | `train_local.py` or `train_local_nn.py` |
+| Training Script      | `train.py` | `train.py` or `train_nn.py` |
 | Feature Extractor    | Parametric (trainable)    | Non-parametric (frozen)                                   |
 | Memory Bank          | No                        | Optional (for soft regression)                            |
 | Prototype Regression | No                        | Optional                                                  |

@@ -20,8 +20,8 @@ models/
 ├── localgraspnet.py              # 更新：添加 pointnn/pointpn 模式支持
 └── localgraspnet_nn.py           # 新增：PointNNMultiGraspNet + 原型软回归
 
-train_local_nn.py        # 新增：Point-NN 训练脚本（带记忆库）
-train_local_nn.sh        # 新增：训练启动脚本
+train_nn.py        # 新增：Point-NN 训练脚本（带记忆库）
+train_nn.sh        # 新增：训练启动脚本
 test_pointnn_grasp.py             # 新增：功能测试脚本
 ```
 
@@ -32,7 +32,7 @@ test_pointnn_grasp.py             # 新增：功能测试脚本
 Point-PN 使用与原有训练流程相同的训练脚本：
 
 ```bash
-python train_local.py \
+python train.py \
   --mode pointpn \
   --embed-dim 256 \
   --group-num 512 \
@@ -109,13 +109,13 @@ features, pred, offset, theta_cls, theta_offset, width_reg = net(
 使用专门的训练脚本：
 
 ```bash
-bash train_local_nn.sh
+bash train_nn.sh
 ```
 
 或手动运行：
 
 ```bash
-python train_local_nn.py \
+python train_nn.py \
   --mode pointnn \
   --embed-dim 72 \
   --memory-bank-size 50000 \

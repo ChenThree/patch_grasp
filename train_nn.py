@@ -551,8 +551,8 @@ def parse_args_nn():
     """Parse arguments with Point-NN specific parameters.
     
     Reuses the base parse_args() from train_utils which now includes nn-specific
-    arguments with default values. This ensures consistency between train_local.py
-    and train_local_nn.py.
+    arguments with default values. This ensures consistency between train.py
+    and train_nn.py.
     """
     from train_utils import parse_args as parse_base_args
     return parse_base_args()

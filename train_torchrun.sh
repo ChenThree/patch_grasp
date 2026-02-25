@@ -66,7 +66,7 @@ CUDA_VISIBLE_DEVICES=$GPU_LIST torchrun \
     --nproc_per_node=$NGPUS \
     --rdzv_backend=c10d \
     --rdzv_endpoint=localhost:29500 \
-    train_local.py \
+    train.py \
     --alpha 0.02 \
     --epochs $EPOCHS \
     --save-freq 1 \

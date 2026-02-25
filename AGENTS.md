@@ -49,7 +49,7 @@ The project is built on top of the GraspNet-1Billion dataset and supports both R
 ├── pointnet2_ops_lib/         # CUDA extensions for PointNet++
 │   └── setup.py              # Build script for CUDA ops
 ├── Training Scripts
-│   ├── train_local.py      # Main training script
+│   ├── train.py      # Main training script
 │   ├── train_distill.py    # Knowledge distillation training
 │   └── train_utils.py               # Training utilities
 ├── Testing Scripts
@@ -122,10 +122,10 @@ pre-commit run --all-files
 
 ## Training Commands
 
-### Main Training (train_local.py)
+### Main Training (train.py)
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 python train_local.py \
+CUDA_VISIBLE_DEVICES=0 python train.py \
   --world-size 1 \
   --rank 0 \
   --epochs 10 \

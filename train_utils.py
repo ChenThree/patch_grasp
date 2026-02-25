@@ -307,8 +307,8 @@ def parse_args():
                         default=123,
                         help='Random seed')
 
-    # Point-NN specific arguments (for train_local_nn.py)
-    # These have default values so they don't affect train_local.py
+    # Point-NN specific arguments (for train_nn.py)
+    # These have default values so they don't affect train.py
     parser.add_argument(
         '--memory-bank-size',
         type=int,

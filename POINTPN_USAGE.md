@@ -37,7 +37,7 @@ net = PointMultiGraspNet(
 Point-PN 使用与其他 backbone 相同的训练脚本：
 
 ```bash
-python train_local.py \
+python train.py \
   --mode pointpn \       # 选择 Point-PN
   --embed-dim 48 \       # 嵌入维度
   --group-num 512 \
@@ -133,7 +133,7 @@ python test_pointpn_grasp.py
 #!/bin/bash
 # Point-PN 训练示例
 
-CUDA_VISIBLE_DEVICES=0 python train_local.py \
+CUDA_VISIBLE_DEVICES=0 python train.py \
   --world-size 1 \
   --rank 0 \
   --epochs 20 \
@@ -165,7 +165,7 @@ CUDA_VISIBLE_DEVICES=0 python train_local.py \
 
 | 特性 | Point-PN | Point-NN |
 |-----|----------|----------|
-| 训练流程 | 使用 `train_local.py` | 使用 `train_local_nn.py` |
+| 训练流程 | 使用 `train.py` | 使用 `train_nn.py` |
 | 参数更新 | 端到端训练所有参数 | 仅训练头部，特征提取器冻结 |
 | 记忆库 | 不需要 | 需要 |
 | 原型回归 | 不支持 | 支持 |

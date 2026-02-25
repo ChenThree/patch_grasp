@@ -48,7 +48,7 @@ USE_INFO=true
 ANCHOR_SHIFT=true
 USE_MLP_HEADS=true  # Set to true to use MLP heads instead of simple linear
 
-cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_local_nn.py \
+cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_nn.py \
   --world-size ${WORLD_SIZE} \
   --rank ${RANK} \
   --epochs ${EPOCHS} \

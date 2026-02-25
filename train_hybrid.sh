@@ -1,17 +1,17 @@
 #!/bin/bash
-# Training script for PointPN based grasp network with point cloud input
+# Training script for Hybrid Point-NN (2D CNN + 3D Non-parametric)
 
-DESCRIPTION='pointpn_realsense'
+DESCRIPTION='hybridpointnn_realsense'
 
 # Default configuration
-GPUS=7
+GPUS=4
 WORLD_SIZE=2
-RANK=0
+RANK=1
 
 # Dataset paths
 DATASET_PATH='/ssd2/grasp_group/6dto2drefine_realsense'
 SCENE_PATH='/ssd1/grasp_group/graspnet'
-FULLPC_PATH='/ssd1/grasp_group/graspnet_fullpc'
+FULLPC_PATH='/ssd1/grasp_group/graspnet_fullpc/'
 GTDEPTH_PATH='/ssd2/grasp_group/graspnet_fullpc_singleview_realsense'
 LOCAL_DATA_PATH='/ssd2/grasp_group/local_realsense_adapt_obj_0.02-rand0.1_512x64'
 
@@ -23,52 +23,34 @@ CHECKPOINT='logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_rea
 EPOCHS=10
 SCENE_L=0
 SCENE_R=100
-SAVE_FREQ=1
-SCENE_INTERVAL=1
-VIEW_INTERVAL=1
 BATCH_SIZE=2
-CENTER_NUM=128
-STEP_CNT=4
+CENTER_NUM=64
 LR=3e-3
-GROUP_NUM=512
+GROUP_NUM=256  # Reduced from 512 for memory (HybridPointNN uses 256 internally)
 ANCHOR_NUM=7
 ANCHOR_K=6
 ANCHOR_Z=20
 ANCHOR_W=60
-EMBED_DIM=256
+EMBED_DIM=128  # Reduced from 256 for memory (HybridPointNN adjusts to 48 internally)
 PATCH_SIZE=64
-ALL_POINTS_NUM=25600
-LOCAL_GRASP_NUM=500
-GRASP_COUNT=5000
-INPUT_W=640
-INPUT_H=360
-NUM_WORKERS=4
-NOISE=0
 
-# Network configuration
-MODE='pointpn'
-MODEL_TYPE='small'
-OPTIM='adamw'
-HGGD_MODE='50'
+# Hybrid Point-NN specific
+FREEZE_CNN=false  # Set to true to freeze CNN backbone
+CNN_BACKBONE='resnet18'  # Options: resnet18, resnet34, mobilenetv3
 
 # Training modes
-PATCH_ONLY=false
-USE_PATCHPC=true
+PATCH_ONLY=true  # HybridPointNN requires patch input
 ADAPTIVE_PATCH=true
 NORM_SPACE=true
-USE_INFO=true
+USE_INFO=false
 ANCHOR_SHIFT=true
 
-cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_local.py \
+cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train.py \
   --world-size ${WORLD_SIZE} \
   --rank ${RANK} \
   --epochs ${EPOCHS} \
-  --save-freq ${SAVE_FREQ} \
-  --scene-interval ${SCENE_INTERVAL} \
-  --view-interval ${VIEW_INTERVAL} \
   --batch-size ${BATCH_SIZE} \
   --center-num ${CENTER_NUM} \
-  --step-cnt ${STEP_CNT} \
   --lr ${LR} \
   --group-num ${GROUP_NUM} \
   --anchor-num ${ANCHOR_NUM} \
@@ -77,20 +59,10 @@ cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_local.py \
   --anchor-w ${ANCHOR_W} \
   --embed-dim ${EMBED_DIM} \
   --patch-size ${PATCH_SIZE} \
-  --all-points-num ${ALL_POINTS_NUM} \
-  --local-grasp-num ${LOCAL_GRASP_NUM} \
-  --grasp-count ${GRASP_COUNT} \
-  --input-w ${INPUT_W} \
-  --input-h ${INPUT_H} \
-  --num-workers ${NUM_WORKERS} \
-  --noise ${NOISE} \
-  --mode ${MODE} \
-  --model-type ${MODEL_TYPE} \
-  --optim ${OPTIM} \
-  --hggd-mode ${HGGD_MODE} \
-  --alpha 0.02 \
   --scene-l ${SCENE_L} \
   --scene-r ${SCENE_R} \
+  --mode 'hybridpointnn' \
+  --model-type 'small' \
   --camera 'realsense' \
   --dataset-path ${DATASET_PATH} \
   --scene-path ${SCENE_PATH} \
@@ -103,10 +75,6 @@ cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_local.py \
 
 if [ "$PATCH_ONLY" = true ]; then
   cmd="${cmd} --patch-only"
-fi
-
-if [ "$USE_PATCHPC" = true ]; then
-  cmd="${cmd} --use-patchpc"
 fi
 
 if [ "$ADAPTIVE_PATCH" = true ]; then

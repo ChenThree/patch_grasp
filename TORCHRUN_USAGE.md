@@ -47,8 +47,8 @@ CUDA_VISIBLE_DEVICES=4,5 bash train_graspnet_local_torchrun.sh 2
 ### 旧方式（手动多进程）
 ```bash
 # 需要手动启动多个进程
-CUDA_VISIBLE_DEVICES=0 python train_local.py --world-size 2 --rank 0 ... &
-CUDA_VISIBLE_DEVICES=1 python train_local.py --world-size 2 --rank 1 ... &
+CUDA_VISIBLE_DEVICES=0 python train.py --world-size 2 --rank 0 ... &
+CUDA_VISIBLE_DEVICES=1 python train.py --world-size 2 --rank 1 ... &
 ```
 
 ### 新方式（torchrun）
@@ -65,7 +65,7 @@ bash train_graspnet_local_torchrun.sh 2
    - `--world-size` 和 `--rank` 参数默认值从环境变量读取
    - 支持 `torchrun` 自动设置的环境变量
 
-2. **train_local.py / train_local_nn.py**:
+2. **train.py / train_nn.py**:
    - 使用 `init_method='env://'` 当检测到 `RANK` 环境变量
    - 使用 `nccl` 后端替代 `gloo` 以获得更好的 GPU 性能
 
