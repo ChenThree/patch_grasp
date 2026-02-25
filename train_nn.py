@@ -472,29 +472,30 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
 
         log_batch_cnt = 800 // args.batch_size
         if batch_idx > 0 and batch_idx % log_batch_cnt == 0:
-            print('\n')
-            logging.info(
-                f'{log_batch_cnt} batches using time: {time() - start:.2f} s  data time: {data_time:.2f} s'
-            )
-            for para in optimizer.param_groups:
-                cur_lr = para['lr']
-                break
-            logging.info(f'current lr: {cur_lr:.7f}')
-            data_time = 0
-            start = time()
-            # Print loss stat
-            log_theta_loss(epoch, batch_idx,
-                           sum_theta_loss + sum_local_loss + sum_offset_loss,
-                           sum_theta_loss, sum_theta_loss_d, log_batch_cnt)
-            logging.info(
-                f'multi_cls_loss: {sum_local_loss / log_batch_cnt:.4f}')
-            logging.info(f'offset_loss: {sum_offset_loss / log_batch_cnt:.4f}')
-            logging.info(
-                f'valid center == {valid_center_num / total_center_num:.2f}')
-            logging.info(
-                f'memory bank size: {localnet.module.memory_bank.size}'
-                if hasattr(localnet, 'module') else
-                f'memory bank size: {localnet.memory_bank.size}')
+            if is_main_process():
+                print('\n')
+                logging.info(
+                    f'{log_batch_cnt} batches using time: {time() - start:.2f} s  data time: {data_time:.2f} s'
+                )
+                for para in optimizer.param_groups:
+                    cur_lr = para['lr']
+                    break
+                logging.info(f'current lr: {cur_lr:.7f}')
+                data_time = 0
+                start = time()
+                # Print loss stat
+                log_theta_loss(epoch, batch_idx,
+                               sum_theta_loss + sum_local_loss + sum_offset_loss,
+                               sum_theta_loss, sum_theta_loss_d, log_batch_cnt)
+                logging.info(
+                    f'multi_cls_loss: {sum_local_loss / log_batch_cnt:.4f}')
+                logging.info(f'offset_loss: {sum_offset_loss / log_batch_cnt:.4f}')
+                logging.info(
+                    f'valid center == {valid_center_num / total_center_num:.2f}')
+                logging.info(
+                    f'memory bank size: {localnet.module.memory_bank.size}'
+                    if hasattr(localnet, 'module') else
+                    f'memory bank size: {localnet.memory_bank.size}')
             # Reset loss stat
             valid_center_num, total_center_num = 0, 0
             sum_local_loss = 0
@@ -566,14 +567,14 @@ def run():
     if args.rank == 0 or args.world_size <= 1:
         tb, save_folder = prepare_logger(args)
 
-    logging.info('Point-NN Prototype-based Soft Regression Training')
-    logging.info(f'Memory bank size: {args.memory_bank_size}')
-    logging.info(f'Top-k prototypes: {args.top_k_prototypes}')
-    logging.info(f'Prototype temperature: {args.prototype_temp}')
-    logging.info(f'Use prototype inference: {args.use_prototype}')
+    rank0_log('Point-NN Prototype-based Soft Regression Training')
+    rank0_log(f'Memory bank size: {args.memory_bank_size}')
+    rank0_log(f'Top-k prototypes: {args.top_k_prototypes}')
+    rank0_log(f'Prototype temperature: {args.prototype_temp}')
+    rank0_log(f'Use prototype inference: {args.use_prototype}')
 
     # Load Dataset
-    logging.info('Loading Dataset...')
+    rank0_log('Loading Dataset...')
     sceneIds = list(range(args.scene_l, args.scene_r, args.scene_interval))
     Dataset = PartGraspDataset(args.camera,
                                args.scene_path,
@@ -604,11 +605,11 @@ def run():
         random_zoom=False,
         view_num=5)
 
-    logging.info('Training size: {}'.format(len(Dataset)))
-    logging.info('Validation size: {}'.format(len(Val_Dataset)))
+    rank0_log(f'Training size: {len(Dataset)}')
+    rank0_log(f'Validation size: {len(Val_Dataset)}')
 
     # Load the network
-    logging.info('Loading Network...')
+    rank0_log('Loading Network...')
     anchornet = AnchorGraspNet(mode=args.hggd_mode,
                                ratio=args.ratio,
                                in_dim=4,
@@ -633,7 +634,7 @@ def run():
 
     localnet_params = sum(p.numel() for p in localnet.parameters()
                           if p.requires_grad)
-    logging.info(f'localnet trainable params == {localnet_params}')
+    rank0_log(f'localnet trainable params == {localnet_params}')
 
     # Load checkpoint if provided
     if args.checkpoint is not None:
@@ -641,13 +642,13 @@ def run():
         # Load model weights (memory bank now included in state_dict)
         if 'local' in ckpt:
             localnet.load_state_dict(ckpt['local'], strict=False)
-            logging.info('Loaded checkpoint!')
+            rank0_log('Loaded checkpoint!')
             if hasattr(localnet, 'memory_bank') and localnet.memory_bank.size > 0:
-                logging.info(f'Loaded memory bank with {localnet.memory_bank.size} samples!')
+                rank0_log(f'Loaded memory bank with {localnet.memory_bank.size} samples!')
         # Legacy: load memory bank from separate file if exists
         elif 'memory_bank' in ckpt and isinstance(ckpt['memory_bank'], str) and os.path.exists(ckpt['memory_bank']):
             localnet.load_memory_bank(ckpt['memory_bank'])
-            logging.info(f'Loaded memory bank from legacy format!')
+            rank0_log(f'Loaded memory bank from legacy format!')
 
     # Load saved anchors or running anchor shifting
     basic_ranges = torch.linspace(-1, 1, args.anchor_num + 1).cuda()
@@ -701,7 +702,10 @@ def run():
         anchornet = nn.parallel.DataParallel(anchornet.cuda())
         localnet = nn.parallel.DataParallel(localnet.cuda())
         train_sampler = None
-    logging.info('Done')
+    
+    # Set rank for logging control
+    set_dist_rank(args.rank, args.world_size)
+    rank0_log('Done')
 
     # Dataloader
     g = torch.Generator()

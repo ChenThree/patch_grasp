@@ -15,6 +15,38 @@ import torch.optim as optim
 from matplotlib import pyplot as plt
 from torchsummary import summary
 
+# Global rank for logging control
+_dist_rank = 0
+_dist_world_size = 1
+
+
+def set_dist_rank(rank, world_size):
+    """Set distributed rank and world size for logging control."""
+    global _dist_rank, _dist_world_size
+    _dist_rank = rank
+    _dist_world_size = world_size
+
+
+def get_rank():
+    """Get current process rank."""
+    return _dist_rank
+
+
+def is_main_process():
+    """Check if current process is the main process (rank 0)."""
+    return _dist_rank == 0
+
+
+def rank0_log(message, level=logging.INFO):
+    """Log message only on main process (rank 0).
+    
+    Args:
+        message: Log message
+        level: Logging level (default: INFO)
+    """
+    if is_main_process():
+        logging.log(level, message)
+
 from customgraspnetAPI import Grasp, GraspGroup, GraspNetEval
 from dataset.collision_detector import ModelFreeCollisionDetector
 from dataset.config import get_camera_intrinsic

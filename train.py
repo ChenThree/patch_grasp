@@ -567,28 +567,29 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
 
         log_batch_cnt = 800 // args.batch_size
         if batch_idx > 0 and batch_idx % log_batch_cnt == 0:
-            print('\n')
-            logging.info(
-                f'{log_batch_cnt} batches using time: {time() - start:.2f} s  data time: {data_time:.2f} s'
-            )
-            for para in optimizer.param_groups:
-                cur_lr = para['lr']
-                break
-            logging.info(f'current lr: {cur_lr:.7f}')
-            data_time = 0
-            start = time()
-            # print loss stat
-            log_theta_loss(epoch, batch_idx,
-                           sum_theta_loss + sum_local_loss + sum_offset_loss,
-                           sum_theta_loss, sum_theta_loss_d, log_batch_cnt)
-            logging.info(
-                f'multi_cls_loss: {sum_local_loss / log_batch_cnt:.4f}')
-            logging.info(f'offset_loss: {sum_offset_loss / log_batch_cnt:.4f}')
-            if args.use_grl:
+            if is_main_process():
+                print('\n')
                 logging.info(
-                    f'sum_domain_loss: {sum_domain_loss / log_batch_cnt:.4f}')
-            logging.info(
-                f'valid center == {valid_center_num / total_center_num:.2f}')
+                    f'{log_batch_cnt} batches using time: {time() - start:.2f} s  data time: {data_time:.2f} s'
+                )
+                for para in optimizer.param_groups:
+                    cur_lr = para['lr']
+                    break
+                logging.info(f'current lr: {cur_lr:.7f}')
+                data_time = 0
+                start = time()
+                # print loss stat
+                log_theta_loss(epoch, batch_idx,
+                               sum_theta_loss + sum_local_loss + sum_offset_loss,
+                               sum_theta_loss, sum_theta_loss_d, log_batch_cnt)
+                logging.info(
+                    f'multi_cls_loss: {sum_local_loss / log_batch_cnt:.4f}')
+                logging.info(f'offset_loss: {sum_offset_loss / log_batch_cnt:.4f}')
+                if args.use_grl:
+                    logging.info(
+                        f'sum_domain_loss: {sum_domain_loss / log_batch_cnt:.4f}')
+                logging.info(
+                    f'valid center == {valid_center_num / total_center_num:.2f}')
             # reset loss stat
             valid_center_num, total_center_num = 0, 0
             sum_local_loss = 0
@@ -653,13 +654,13 @@ def run():
     if args.rank == 0 or args.world_size <= 1:
         tb, save_folder = prepare_logger(args)
 
-    logging.info('camera-invariant args:')
-    logging.info(f'anchor_w: {args.anchor_w:.1f}')
-    logging.info(f'grid_size: {args.grid_size}')
-    logging.info(f'min_dis: {args.min_dis}')
+    rank0_log('camera-invariant args:')
+    rank0_log(f'anchor_w: {args.anchor_w:.1f}')
+    rank0_log(f'grid_size: {args.grid_size}')
+    rank0_log(f'min_dis: {args.min_dis}')
 
     # Load Dataset
-    logging.info('Loading Dataset...')
+    rank0_log('Loading Dataset...')
     sceneIds = list(range(args.scene_l, args.scene_r, args.scene_interval))
     Dataset = PartGraspDataset(args.camera,
                                args.scene_path,
@@ -690,11 +691,11 @@ def run():
         random_zoom=False,
         view_num=5)
 
-    logging.info('Training size: {}'.format(len(Dataset)))
-    logging.info('Validation size: {}'.format(len(Val_Dataset)))
+    rank0_log(f'Training size: {len(Dataset)}')
+    rank0_log(f'Validation size: {len(Val_Dataset)}')
 
     # load the network
-    logging.info('Loading Network...')
+    rank0_log('Loading Network...')
     anchornet = AnchorGraspNet(mode=args.hggd_mode,
                                ratio=args.ratio,
                                in_dim=4,
@@ -715,7 +716,7 @@ def run():
         x = torch.randn((48, 64, 64, 6), device='cuda')
         macs, params = clever_format(profile(localnet.cuda(), inputs=(x, )),
                                      '%.3f')
-        logging.info(f'macs == {macs}  params == {params}')
+        rank0_log(f'macs == {macs}  params == {params}')
     else:
         localnet = PointMultiGraspNet(args.anchor_num**2,
                                       in_dim=6,
@@ -732,13 +733,13 @@ def run():
 
     localnet_params = sum(p.numel() for p in localnet.parameters()
                           if p.requires_grad)
-    logging.info(f'localnet paras == {localnet_params}')
+    rank0_log(f'localnet paras == {localnet_params}')
 
     # load checkpoint and anchors
     if args.checkpoint is not None:
         ckpt = torch.load(args.checkpoint)
         # localnet.load_state_dict(ckpt['local'])
-        # logging.info('Loaded 6d checkpoint!')
+        # rank0_log('Loaded 6d checkpoint!')
     # load saved anchors or running anchor shifting
     basic_ranges = torch.linspace(-1, 1, args.anchor_num + 1).cuda()
     basic_anchors = (basic_ranges[1:] + basic_ranges[:-1]) / 2
@@ -750,13 +751,13 @@ def run():
             anchors['gamma'] = ckpt['gamma']
             anchors['beta'] = ckpt['beta']
             shift_epoch = 0
-            logging.info('Using saved anchors')
+            rank0_log('Using saved anchors')
     else:
         shift_epoch = 0
     # load hggd checkpoint
     if args.hggd_checkpoint is not None:
         ckpt = torch.load(args.hggd_checkpoint)
-        logging.info('Loaded 2d checkpoint!')
+        rank0_log('Loaded 2d checkpoint!')
         anchornet.load_state_dict(ckpt['anchor'])
     else:
         raise RuntimeError('HGGD checkpoint cannot be None')
@@ -798,7 +799,10 @@ def run():
         anchornet = nn.parallel.DataParallel(anchornet.cuda())
         localnet = nn.parallel.DataParallel(localnet.cuda())
         train_sampler = None
-    logging.info('Done')
+    
+    # Set rank for logging control
+    set_dist_rank(args.rank, args.world_size)
+    rank0_log('Done')
 
     # dataloader
     g = torch.Generator()
