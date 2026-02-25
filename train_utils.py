@@ -307,6 +307,33 @@ def parse_args():
                         default=123,
                         help='Random seed')
 
+    # Point-NN specific arguments (for train_graspnet_local_nn.py)
+    # These have default values so they don't affect train_graspnet_local.py
+    parser.add_argument(
+        '--memory-bank-size',
+        type=int,
+        default=50000,
+        help='Maximum size of feature memory bank (Point-NN only)')
+    parser.add_argument(
+        '--top-k-prototypes',
+        type=int,
+        default=50,
+        help='Number of top-k prototypes for soft regression (Point-NN only)')
+    parser.add_argument(
+        '--prototype-temp',
+        type=float,
+        default=0.1,
+        help='Temperature for prototype similarity (Point-NN only)')
+    parser.add_argument(
+        '--use-prototype',
+        action='store_true',
+        help=
+        'Use prototype-based soft regression during inference (Point-NN only)')
+    parser.add_argument(
+        '--use-mlp-heads',
+        action='store_true',
+        help='Use MLP heads instead of simple linear layers (Point-NN only)')
+
     args = parser.parse_args()
 
     # camera-invariant args for hggd

@@ -100,6 +100,8 @@ class PointMultiGraspNet(nn.Module):
         self.dropout_p = dropout_p
         self.in_dim = in_dim
         self.use_info = use_info
+        # Save original embed_dim for pointnn mode
+        original_embed_dim = embed_dim
         embed_dim //= 16  # to align with patchnet
 
         logging.info(f'Localnet use_info is set to {use_info}')
@@ -166,6 +168,54 @@ class PointMultiGraspNet(nn.Module):
                                     dim_expansion=dim_expansion)
             pointpn_params = sum(p.numel() for p in self.pointpn.parameters())
             logging.info(f'pointpn paras == {pointpn_params}')
+        elif mode == 'pointnn':
+            # Non-parametric Point-NN feature extractor
+            # Use original embed_dim (before division by 16)
+            # Note: embed_dim will be multiplied by 2**num_stages internally
+            point_feat_dim = original_embed_dim * (
+                2**4)  # embed_dim doubles per stage
+            # Adjust k_neighbors based on number of points
+            # After 4 stages: points -> points/16, need k_neighbors < min_group_size
+            min_group_size = points // 16
+            k_neighbors = min(32, min_group_size - 1)
+            k_neighbors = max(16, k_neighbors)
+            self.pointnn = Point_NN(input_points=points,
+                                    num_stages=4,
+                                    embed_dim=original_embed_dim,
+                                    k_neighbors=k_neighbors,
+                                    beta=1000,
+                                    alpha=100)
+            logging.info(f'Using Point-NN (non-parametric) feature extractor')
+            logging.info(f'pointnn feature dim == {point_feat_dim}')
+            logging.info(f'pointnn k_neighbors == {k_neighbors}')
+        elif mode == 'hybridpointnn':
+            # Hybrid: 2D CNN + 3D Non-parametric aggregation
+            from .hybridpointnn import HybridPointNNGraspNet
+            # Note: HybridPointNN handles its own architecture
+            # point_feat_dim will be set by the hybrid model
+            # Memory-efficient config: embed_dim=48, num_stages=3, points=256 -> 384 dim
+            self.hybridnet = HybridPointNNGraspNet(
+                k_cls=k_cls,
+                in_dim=self.in_dim,
+                points=points,
+                theta_k_cls=theta_k_cls,
+                embed_dim=original_embed_dim,
+                anchor_w=anchor_w,
+                dropout_p=dropout_p,
+                use_info=use_info,
+                k_neighbors=16,
+                cnn_backbone='resnet18',
+                freeze_cnn=False,
+                cnn_feat_dim=128,  # Reduced from 256 for memory
+                num_stages=4)
+            # Get the actual feature dimension from hybridnet
+            # Point-NN output: embed_dim * (2 ** num_stages)
+            # For memory config: 48 * (2 ** 3) = 384
+            point_feat_dim = self.hybridnet.theta_cls.in_features
+            logging.info(f'Using HybridPointNN (2D CNN + 3D Non-parametric)')
+            logging.info(f'  Feature dim: {point_feat_dim}')
+            # Use identity projection since hybridnet already outputs correct dim
+            self.feature_project = nn.Identity()
         else:
             raise RuntimeError(f'Network mode {mode} not found!')
 
@@ -246,6 +296,23 @@ class PointMultiGraspNet(nn.Module):
             features = self.pointpn(
                 points.transpose(1, 2).contiguous(), points[...,
                                                             3:].contiguous())
+        elif self.mode == 'pointnn':
+            # Point-NN takes xyz as input [B, N, 3] (non-parametric)
+            # Point_NN.forward() internally permutes to [B, 3, N]
+            xyz = points[..., 3:].contiguous()
+            features = self.pointnn(xyz)
+        elif self.mode == 'hybridpointnn':
+            # HybridPointNN expects patches [B, H, W, 6] format
+            # Convert from points format back to patches
+            # This is a simplified version - assumes patches are passed correctly
+            # The actual patch extraction should be done before calling forward
+            if patches is not None:
+                features, pred, offset, theta_cls, theta_offset, width_reg = self.hybridnet(
+                    patches)
+                return features, pred, offset, theta_cls, theta_offset, width_reg
+            else:
+                raise ValueError(
+                    'HybridPointNN requires patches input, not points')
 
         f = self.feature_project(features)
 
@@ -473,6 +540,28 @@ class PatchMultiGraspNet(nn.Module):
                 num_classes=0,
                 expansion_factor=expansion_factor,
                 dropout=0.)
+        elif mode == 'hybridpointnn':
+            # Hybrid: 2D CNN + 3D Non-parametric Point-NN
+            from .hybridpointnn import HybridPointNNGraspNet
+            logging.info('Using HybridPointNN (2D CNN + 3D Non-parametric)')
+            # Memory-efficient config: embed_dim=48, num_stages=3, points=256 -> 384 dim
+            self.hybridnet = HybridPointNNGraspNet(
+                k_cls=k_cls,
+                in_dim=self.patch_dim,  # 6 for RGB+XYZ
+                points=256,  # Fixed for memory efficiency
+                theta_k_cls=theta_k_cls,
+                embed_dim=feat_dim,
+                anchor_w=anchor_w,
+                dropout_p=dropout_p,
+                use_info=use_info,
+                k_neighbors=16,
+                cnn_backbone='resnet18',
+                freeze_cnn=False,
+                cnn_feat_dim=128,  # Reduced from 256 for memory
+                num_stages=4)
+            # Override feature extraction - hybridnet does it all
+            self.backbone = None
+            self.pool_layer = None
         elif mode == 'bevfusion':
             self.spatial_center = 0.096
             self.voxel_size = 0.003
@@ -506,7 +595,7 @@ class PatchMultiGraspNet(nn.Module):
                 BasicBlock(in_channels=256, out_channels=256, kernel_size=3))
 
         else:
-            raise NotImplementedError
+            raise NotImplementedError(f'Mode {mode} not implemented!')
 
         # feature pooling
         if pool == 'max':
@@ -604,6 +693,13 @@ class PatchMultiGraspNet(nn.Module):
                     nn.init.constant_(m.bias, 0)
 
     def forward(self, patches):
+        # HybridPointNN mode - direct pass to hybridnet
+        if self.mode == 'hybridpointnn':
+            # patches are [B, H, W, 6] already
+            features, pred, offset, theta_cls, theta_offset, width_reg = self.hybridnet(
+                patches)
+            return features, pred, offset, theta_cls, theta_offset, width_reg
+
         patches = patches.permute(0, 3, 1, 2).contiguous()
         # use sam to get rgb feats
         if self.use_sam:

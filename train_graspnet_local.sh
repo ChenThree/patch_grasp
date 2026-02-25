@@ -1,4 +1,4 @@
-CUDA_VISIBLE_DEVICES=0 python train_graspnet_local.py \
+CUDA_VISIBLE_DEVICES=7 python train_graspnet_local.py \
 --world-size 1 \
 --rank 0 \
 --alpha 0.02 \
@@ -14,9 +14,8 @@ CUDA_VISIBLE_DEVICES=0 python train_graspnet_local.py \
 --adaptive-patch \
 --norm-space \
 --patch-only \
---mode coordresnet \
+--mode pointpn \
 --model-type small \
---use-fullpc \
 --embed-dim 256 \
 --use-info \
 --patch-size 64 \
@@ -37,11 +36,11 @@ CUDA_VISIBLE_DEVICES=0 python train_graspnet_local.py \
 --local-grasp-num 500 \
 --grasp-count 5000 \
 --optim 'adamw' \
---dataset-path '/data/grasp_group/6dto2drefine_realsense' \
+--dataset-path '/ssd2/grasp_group/6dto2drefine_realsense' \
 --scene-path '/ssd1/grasp_group/graspnet' \
---fullpc-path '/data/grasp_group/graspnet_fullpc' \
---gtdepth-path '/data/grasp_group/graspnet_fullpc_singleview_realsense' \
+--fullpc-path '/ssd1/grasp_group/graspnet_fullpc' \
+--gtdepth-path '/ssd2/grasp_group/graspnet_fullpc_singleview_realsense' \
 --local-data-path '/ssd2/grasp_group/local_realsense_adapt_obj_0.02-rand0.1_512x64' \
---description 'graspnet_adapt_norm_coordresnet_oracle_realsense' \
+--description 'graspnet_adapt_norm_pointpn_realsense' \
 --hggd-checkpoint './checkpoints/graspnet_hggd_realsense' \
 --checkpoint 'logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_realsense/epoch_9_acc_0.946_cover_0.813'

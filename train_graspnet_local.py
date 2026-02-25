@@ -175,6 +175,20 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                                           align_corners=False)
             local_patches = local_patches.permute(0, 3, 2, 1).contiguous()
 
+            # Reconstruct patches to match training format [rgb, xy, z]
+            # local_patches from grid_sample: [rgb(3), xyz(3)] = [0:3, 3:6]
+            local_rgbs = local_patches[..., :3]
+            local_xyz = local_patches[..., 3:]
+            if args.use_fullpc:
+                # Use ground truth depth for z
+                local_zs = local_xyz[..., 2:3]
+            else:
+                local_zs = local_xyz[..., 2:3]
+            local_xys = local_xyz[..., :2]
+            if not args.use_vanilla_coord:
+                local_xys = local_xys * local_zs
+            local_patches = torch.cat([local_rgbs, local_xys, local_zs], -1)
+
             # norm space
             if args.norm_space:
                 # move to (0, 0, 0)
@@ -182,10 +196,8 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                 patch_centers = valid_local_centers[0][:, None, None]
                 patch_centers = patch_centers.expand(-1, args.patch_size,
                                                      args.patch_size, -1)
-                # patch_centers = local_patches[..., 3:].mean(1, keepdim=True)
                 local_patches[..., 3:] -= mask * patch_centers
                 # grid size in real = 2 * augmented_width
-                # grid size in pixel = 2 * fx * augmented_width / center_depth
                 if args.use_vanilla_coord:
                     local_patches[..., 3] /= args.anchor_w / 1e3
                 else:
@@ -773,7 +785,7 @@ def run():
         # network
         torch.distributed.init_process_group(
             backend='gloo',
-            init_method='tcp://127.0.0.1:23457',
+            init_method='tcp://127.0.0.1:23456',
             world_size=args.world_size,
             rank=args.rank)
         anchornet = nn.parallel.DistributedDataParallel(anchornet.cuda())
