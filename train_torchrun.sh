@@ -21,9 +21,9 @@ echo "CUDA_VISIBLE_DEVICES: $GPU_LIST"
 echo "========================================="
 
 # Training configuration
-DESCRIPTION='graspnet_adapt_norm_pointpn_realsense'
+DESCRIPTION='coordresnet_realsense'
 CAMERA='realsense'
-MODE='pointpn'
+MODE='coordresnet'
 MODEL_TYPE='small'
 
 # Dataset paths
@@ -34,7 +34,7 @@ GTDEPTH_PATH='/ssd2/grasp_group/graspnet_fullpc_singleview_realsense'
 LOCAL_DATA_PATH='/ssd2/grasp_group/local_realsense_adapt_obj_0.02-rand0.1_512x64'
 
 # Model checkpoint
-HGGD_CHECKPOINT='./checkpoints/graspnet_hggd_realsense'
+HGGD_CHECKPOINT='logs/checkpoint/graspnet_hggd_realsense'
 CHECKPOINT='logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_realsense/epoch_9_acc_0.946_cover_0.813'
 
 # Hyperparameters
@@ -42,7 +42,7 @@ EPOCHS=10
 BATCH_SIZE=2
 CENTER_NUM=256
 STEP_CNT=4
-LR=1e-2
+LR=3e-3
 EMBED_DIM=256
 PATCH_SIZE=64
 GROUP_NUM=512

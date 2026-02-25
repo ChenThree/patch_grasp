@@ -1,6 +1,6 @@
 #!/bin/bash
 # Training script for Point-NN using torchrun for multi-GPU distributed training
-# Usage: bash train_graspnet_local_nn_torchrun.sh [num_gpus]
+# Usage: bash train_nn_torchrun.sh [num_gpus]
 
 # Default: use 1 GPU if not specified
 NGPUS=${1:-1}
@@ -41,6 +41,7 @@ CHECKPOINT='logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_rea
 EPOCHS=10
 BATCH_SIZE=2
 CENTER_NUM=256
+STEP_CNT=4  # Gradient accumulation steps
 LR=1e-2
 EMBED_DIM=256
 PATCH_SIZE=64
@@ -72,6 +73,7 @@ CUDA_VISIBLE_DEVICES=$GPU_LIST torchrun \
     --scene-interval 1 \
     --view-interval 1 \
     --batch-size $BATCH_SIZE \
+    --step-cnt $STEP_CNT \
     --center-num $CENTER_NUM \
     --lr $LR \
     --camera $CAMERA \

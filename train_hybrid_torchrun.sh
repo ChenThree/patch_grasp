@@ -1,6 +1,6 @@
 #!/bin/bash
 # Training script for HybridPointNN using torchrun for multi-GPU distributed training
-# Usage: bash train_graspnet_local_hybrid_torchrun.sh [num_gpus]
+# Usage: bash train_hybrid_torchrun.sh [num_gpus]
 
 # Default: use 1 GPU if not specified
 NGPUS=${1:-1}
@@ -39,8 +39,9 @@ CHECKPOINT='logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_rea
 
 # Hyperparameters - optimized for memory
 EPOCHS=10
-BATCH_SIZE=2
-CENTER_NUM=64
+BATCH_SIZE=8
+CENTER_NUM=128
+STEP_CNT=1  # Gradient accumulation steps
 LR=3e-3
 GROUP_NUM=256  # Reduced from 512 for memory
 EMBED_DIM=128  # Reduced from 256 for memory
@@ -74,6 +75,7 @@ CUDA_VISIBLE_DEVICES=$GPU_LIST torchrun \
     --rank 0 \
     --epochs $EPOCHS \
     --batch-size $BATCH_SIZE \
+    --step-cnt $STEP_CNT \
     --center-num $CENTER_NUM \
     --lr $LR \
     --group-num $GROUP_NUM \

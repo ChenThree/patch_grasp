@@ -143,9 +143,9 @@ class FeatureMemoryBank(nn.Module):
         self.anchor_cls_list = [data['anchor_cls']]
         self._size = data['features'].shape[0]
 
-    def state_dict(self):
+    def state_dict(self, destination=None, prefix='', keep_vars=False):
         """Override state_dict to include memory bank data."""
-        state = super().state_dict()
+        state = super().state_dict(destination=destination, prefix=prefix, keep_vars=keep_vars)
         if self._size > 0:
             state['memory_features'] = torch.cat(self.features_list, dim=0)
             state['memory_offsets'] = torch.cat(self.offsets_list, dim=0)
@@ -155,7 +155,7 @@ class FeatureMemoryBank(nn.Module):
             state['memory_size'] = torch.tensor(self._size, dtype=torch.long)
         return state
 
-    def load_state_dict(self, state_dict, strict=True):
+    def load_state_dict(self, state_dict, strict=True, assign=False):
         """Override load_state_dict to restore memory bank data."""
         # Extract memory bank data if present
         if 'memory_features' in state_dict:
@@ -166,7 +166,7 @@ class FeatureMemoryBank(nn.Module):
             self.anchor_cls_list = [state_dict.pop('memory_anchor_cls')]
             self._size = int(state_dict.pop('memory_size').item())
         # Call parent load_state_dict for buffers
-        super().load_state_dict(state_dict, strict=strict)
+        super().load_state_dict(state_dict, strict=strict, assign=assign)
 
 
 class PointNNMultiGraspNet(nn.Module):

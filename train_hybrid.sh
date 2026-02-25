@@ -25,6 +25,7 @@ SCENE_L=0
 SCENE_R=100
 BATCH_SIZE=2
 CENTER_NUM=64
+STEP_CNT=4  # Gradient accumulation steps
 LR=3e-3
 GROUP_NUM=256  # Reduced from 512 for memory (HybridPointNN uses 256 internally)
 ANCHOR_NUM=7
@@ -50,6 +51,7 @@ cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train.py \
   --rank ${RANK} \
   --epochs ${EPOCHS} \
   --batch-size ${BATCH_SIZE} \
+  --step-cnt ${STEP_CNT} \
   --center-num ${CENTER_NUM} \
   --lr ${LR} \
   --group-num ${GROUP_NUM} \

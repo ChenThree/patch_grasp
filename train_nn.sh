@@ -4,7 +4,7 @@
 DESCRIPTION='pointnn_realsense'
 
 # Default configuration
-GPUS=1
+GPUS=3
 WORLD_SIZE=1
 RANK=0
 
@@ -25,6 +25,7 @@ SCENE_L=0
 SCENE_R=100
 BATCH_SIZE=4
 CENTER_NUM=128
+STEP_CNT=2  # Gradient accumulation steps
 LR=3e-3
 GROUP_NUM=512
 ANCHOR_NUM=7
@@ -53,6 +54,7 @@ cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_nn.py \
   --rank ${RANK} \
   --epochs ${EPOCHS} \
   --batch-size ${BATCH_SIZE} \
+  --step-cnt ${STEP_CNT} \
   --center-num ${CENTER_NUM} \
   --lr ${LR} \
   --group-num ${GROUP_NUM} \

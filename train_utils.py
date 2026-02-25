@@ -24,6 +24,24 @@ from models.losses import compute_theta_width_loss
 eval_scale = np.linspace(0.2, 1, 5)
 
 
+def get_rank():
+    """Get current process rank from environment variable.
+    
+    Returns:
+        int: Current rank (0 if not in distributed mode)
+    """
+    return int(os.environ.get('RANK', 0))
+
+
+def is_main_process():
+    """Check if current process is the main process (rank 0).
+    
+    Returns:
+        bool: True if rank 0, False otherwise
+    """
+    return get_rank() == 0
+
+
 def log_acc_str(name, T, F):
     T, F = int(T), int(F)
     if T + F == 0:
