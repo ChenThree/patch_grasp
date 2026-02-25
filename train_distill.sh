@@ -1,4 +1,4 @@
-CUDA_VISIBLE_DEVICES=0 python train_graspnet_distill.py \
+CUDA_VISIBLE_DEVICES=0 python train_distill.py \
 --world-size 1 \
 --rank 0 \
 --batch-size 4 \

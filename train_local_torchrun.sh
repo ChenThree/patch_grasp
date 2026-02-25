@@ -1,0 +1,112 @@
+#!/bin/bash
+# Training script using torchrun for multi-GPU distributed training
+# Usage: bash train_graspnet_local_torchrun.sh [num_gpus]
+
+# Default: use 1 GPU if not specified
+NGPUS=${1:-1}
+
+# Get available GPUs (default: 0,1,2,...)
+# You can override by setting CUDA_VISIBLE_DEVICES before running this script
+if [ -z "$CUDA_VISIBLE_DEVICES" ]; then
+    # Auto-select first N GPUs
+    GPU_LIST=$(seq -s, 0 $((NGPUS-1)))
+else
+    GPU_LIST=$CUDA_VISIBLE_DEVICES
+fi
+
+echo "========================================="
+echo "Training with torchrun"
+echo "Number of GPUs: $NGPUS"
+echo "CUDA_VISIBLE_DEVICES: $GPU_LIST"
+echo "========================================="
+
+# Training configuration
+DESCRIPTION='graspnet_adapt_norm_pointpn_realsense'
+CAMERA='realsense'
+MODE='pointpn'
+MODEL_TYPE='small'
+
+# Dataset paths
+DATASET_PATH='/ssd2/grasp_group/6dto2drefine_realsense'
+SCENE_PATH='/ssd1/grasp_group/graspnet'
+FULLPC_PATH='/ssd1/grasp_group/graspnet_fullpc'
+GTDEPTH_PATH='/ssd2/grasp_group/graspnet_fullpc_singleview_realsense'
+LOCAL_DATA_PATH='/ssd2/grasp_group/local_realsense_adapt_obj_0.02-rand0.1_512x64'
+
+# Model checkpoint
+HGGD_CHECKPOINT='./checkpoints/graspnet_hggd_realsense'
+CHECKPOINT='logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_realsense/epoch_9_acc_0.946_cover_0.813'
+
+# Hyperparameters
+EPOCHS=10
+BATCH_SIZE=2
+CENTER_NUM=256
+STEP_CNT=4
+LR=1e-2
+EMBED_DIM=256
+PATCH_SIZE=64
+GROUP_NUM=512
+SCENE_L=0
+SCENE_R=100
+ANCHOR_W=60
+ANCHOR_NUM=7
+ANCHOR_K=6
+ANCHOR_Z=20
+INPUT_W=640
+INPUT_H=360
+NUM_WORKERS=4
+LOCAL_GRASP_NUM=500
+GRASP_COUNT=5000
+OPTIM='adamw'
+
+# Use torchrun for distributed training
+# torchrun automatically sets WORLD_SIZE, RANK, LOCAL_RANK, etc.
+CUDA_VISIBLE_DEVICES=$GPU_LIST torchrun \
+    --nnodes=1 \
+    --nproc_per_node=$NGPUS \
+    --rdzv_backend=c10d \
+    --rdzv_endpoint=localhost:29500 \
+    train_local.py \
+    --alpha 0.02 \
+    --epochs $EPOCHS \
+    --save-freq 1 \
+    --scene-interval 1 \
+    --view-interval 1 \
+    --batch-size $BATCH_SIZE \
+    --center-num $CENTER_NUM \
+    --step-cnt $STEP_CNT \
+    --lr $LR \
+    --camera $CAMERA \
+    --adaptive-patch \
+    --norm-space \
+    --patch-only \
+    --mode $MODE \
+    --model-type $MODEL_TYPE \
+    --embed-dim $EMBED_DIM \
+    --use-info \
+    --patch-size $PATCH_SIZE \
+    --group-num $GROUP_NUM \
+    --scene-l $SCENE_L \
+    --scene-r $SCENE_R \
+    --anchor-w $ANCHOR_W \
+    --anchor-num $ANCHOR_NUM \
+    --anchor-shift \
+    --noise 0 \
+    --all-points-num 25600 \
+    --hggd-mode 50 \
+    --anchor-k $ANCHOR_K \
+    --anchor-z $ANCHOR_Z \
+    --input-w $INPUT_W \
+    --input-h $INPUT_H \
+    --num-workers $NUM_WORKERS \
+    --local-grasp-num $LOCAL_GRASP_NUM \
+    --grasp-count $GRASP_COUNT \
+    --optim $OPTIM \
+    --dataset-path $DATASET_PATH \
+    --scene-path $SCENE_PATH \
+    --fullpc-path $FULLPC_PATH \
+    --gtdepth-path $GTDEPTH_PATH \
+    --local-data-path $LOCAL_DATA_PATH \
+    --description $DESCRIPTION \
+    --hggd-checkpoint $HGGD_CHECKPOINT \
+    --checkpoint $CHECKPOINT

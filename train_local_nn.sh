@@ -1,12 +1,12 @@
 #!/bin/bash
-# Training script for Hybrid Point-NN (2D CNN + 3D Non-parametric)
+# Training script for Point-NN based grasp network with prototype-based soft regression
 
-DESCRIPTION='hybridpointnn_realsense'
+DESCRIPTION='pointnn_realsense'
 
 # Default configuration
-GPUS=4
-WORLD_SIZE=2
-RANK=1
+GPUS=1
+WORLD_SIZE=1
+RANK=0
 
 # Dataset paths
 DATASET_PATH='/ssd2/grasp_group/6dto2drefine_realsense'
@@ -23,29 +23,32 @@ CHECKPOINT='logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_rea
 EPOCHS=10
 SCENE_L=0
 SCENE_R=100
-BATCH_SIZE=2
-CENTER_NUM=64
+BATCH_SIZE=4
+CENTER_NUM=128
 LR=3e-3
-GROUP_NUM=256  # Reduced from 512 for memory (HybridPointNN uses 256 internally)
+GROUP_NUM=512
 ANCHOR_NUM=7
 ANCHOR_K=6
 ANCHOR_Z=20
 ANCHOR_W=60
-EMBED_DIM=128  # Reduced from 256 for memory (HybridPointNN adjusts to 48 internally)
+EMBED_DIM=128
 PATCH_SIZE=64
 
-# Hybrid Point-NN specific
-FREEZE_CNN=false  # Set to true to freeze CNN backbone
-CNN_BACKBONE='resnet18'  # Options: resnet18, resnet34, mobilenetv3
+# Point-NN specific
+MEMORY_BANK_SIZE=50000
+TOP_K_PROTOTYPES=64
+PROTOTYPE_TEMP=0.1
 
 # Training modes
-PATCH_ONLY=true  # HybridPointNN requires patch input
+PATCH_ONLY=false
+USE_PATCHPC=true
 ADAPTIVE_PATCH=true
 NORM_SPACE=true
-USE_INFO=false
+USE_INFO=true
 ANCHOR_SHIFT=true
+USE_MLP_HEADS=true  # Set to true to use MLP heads instead of simple linear
 
-cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_graspnet_local.py \
+cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_local_nn.py \
   --world-size ${WORLD_SIZE} \
   --rank ${RANK} \
   --epochs ${EPOCHS} \
@@ -59,10 +62,11 @@ cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_graspnet_local.py \
   --anchor-w ${ANCHOR_W} \
   --embed-dim ${EMBED_DIM} \
   --patch-size ${PATCH_SIZE} \
+  --memory-bank-size ${MEMORY_BANK_SIZE} \
+  --top-k-prototypes ${TOP_K_PROTOTYPES} \
+  --prototype-temp ${PROTOTYPE_TEMP} \
   --scene-l ${SCENE_L} \
   --scene-r ${SCENE_R} \
-  --mode 'hybridpointnn' \
-  --model-type 'small' \
   --camera 'realsense' \
   --dataset-path ${DATASET_PATH} \
   --scene-path ${SCENE_PATH} \
@@ -75,6 +79,10 @@ cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_graspnet_local.py \
 
 if [ "$PATCH_ONLY" = true ]; then
   cmd="${cmd} --patch-only"
+fi
+
+if [ "$USE_PATCHPC" = true ]; then
+  cmd="${cmd} --use-patchpc"
 fi
 
 if [ "$ADAPTIVE_PATCH" = true ]; then
@@ -91,6 +99,10 @@ fi
 
 if [ "$ANCHOR_SHIFT" = true ]; then
   cmd="${cmd} --anchor-shift"
+fi
+
+if [ "$USE_MLP_HEADS" = true ]; then
+  cmd="${cmd} --use-mlp-heads"
 fi
 
 echo "Running command:"

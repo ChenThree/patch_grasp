@@ -1,17 +1,17 @@
 #!/bin/bash
-# Training script for Point-NN based grasp network with prototype-based soft regression
+# Training script for PointPN based grasp network with point cloud input
 
-DESCRIPTION='pointnn_realsense'
+DESCRIPTION='pointpn_realsense'
 
 # Default configuration
-GPUS=1
-WORLD_SIZE=1
+GPUS=7
+WORLD_SIZE=2
 RANK=0
 
 # Dataset paths
 DATASET_PATH='/ssd2/grasp_group/6dto2drefine_realsense'
 SCENE_PATH='/ssd1/grasp_group/graspnet'
-FULLPC_PATH='/ssd1/grasp_group/graspnet_fullpc/'
+FULLPC_PATH='/ssd1/grasp_group/graspnet_fullpc'
 GTDEPTH_PATH='/ssd2/grasp_group/graspnet_fullpc_singleview_realsense'
 LOCAL_DATA_PATH='/ssd2/grasp_group/local_realsense_adapt_obj_0.02-rand0.1_512x64'
 
@@ -23,21 +23,33 @@ CHECKPOINT='logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_rea
 EPOCHS=10
 SCENE_L=0
 SCENE_R=100
-BATCH_SIZE=4
+SAVE_FREQ=1
+SCENE_INTERVAL=1
+VIEW_INTERVAL=1
+BATCH_SIZE=2
 CENTER_NUM=128
+STEP_CNT=4
 LR=3e-3
 GROUP_NUM=512
 ANCHOR_NUM=7
 ANCHOR_K=6
 ANCHOR_Z=20
 ANCHOR_W=60
-EMBED_DIM=128
+EMBED_DIM=256
 PATCH_SIZE=64
+ALL_POINTS_NUM=25600
+LOCAL_GRASP_NUM=500
+GRASP_COUNT=5000
+INPUT_W=640
+INPUT_H=360
+NUM_WORKERS=4
+NOISE=0
 
-# Point-NN specific
-MEMORY_BANK_SIZE=50000
-TOP_K_PROTOTYPES=64
-PROTOTYPE_TEMP=0.1
+# Network configuration
+MODE='pointpn'
+MODEL_TYPE='small'
+OPTIM='adamw'
+HGGD_MODE='50'
 
 # Training modes
 PATCH_ONLY=false
@@ -46,14 +58,17 @@ ADAPTIVE_PATCH=true
 NORM_SPACE=true
 USE_INFO=true
 ANCHOR_SHIFT=true
-USE_MLP_HEADS=true  # Set to true to use MLP heads instead of simple linear
 
-cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_graspnet_local_nn.py \
+cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_local.py \
   --world-size ${WORLD_SIZE} \
   --rank ${RANK} \
   --epochs ${EPOCHS} \
+  --save-freq ${SAVE_FREQ} \
+  --scene-interval ${SCENE_INTERVAL} \
+  --view-interval ${VIEW_INTERVAL} \
   --batch-size ${BATCH_SIZE} \
   --center-num ${CENTER_NUM} \
+  --step-cnt ${STEP_CNT} \
   --lr ${LR} \
   --group-num ${GROUP_NUM} \
   --anchor-num ${ANCHOR_NUM} \
@@ -62,9 +77,18 @@ cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_graspnet_local_nn.py \
   --anchor-w ${ANCHOR_W} \
   --embed-dim ${EMBED_DIM} \
   --patch-size ${PATCH_SIZE} \
-  --memory-bank-size ${MEMORY_BANK_SIZE} \
-  --top-k-prototypes ${TOP_K_PROTOTYPES} \
-  --prototype-temp ${PROTOTYPE_TEMP} \
+  --all-points-num ${ALL_POINTS_NUM} \
+  --local-grasp-num ${LOCAL_GRASP_NUM} \
+  --grasp-count ${GRASP_COUNT} \
+  --input-w ${INPUT_W} \
+  --input-h ${INPUT_H} \
+  --num-workers ${NUM_WORKERS} \
+  --noise ${NOISE} \
+  --mode ${MODE} \
+  --model-type ${MODEL_TYPE} \
+  --optim ${OPTIM} \
+  --hggd-mode ${HGGD_MODE} \
+  --alpha 0.02 \
   --scene-l ${SCENE_L} \
   --scene-r ${SCENE_R} \
   --camera 'realsense' \
@@ -99,10 +123,6 @@ fi
 
 if [ "$ANCHOR_SHIFT" = true ]; then
   cmd="${cmd} --anchor-shift"
-fi
-
-if [ "$USE_MLP_HEADS" = true ]; then
-  cmd="${cmd} --use-mlp-heads"
 fi
 
 echo "Running command:"

@@ -551,8 +551,8 @@ def parse_args_nn():
     """Parse arguments with Point-NN specific parameters.
     
     Reuses the base parse_args() from train_utils which now includes nn-specific
-    arguments with default values. This ensures consistency between train_graspnet_local.py
-    and train_graspnet_local_nn.py.
+    arguments with default values. This ensures consistency between train_local.py
+    and train_local_nn.py.
     """
     from train_utils import parse_args as parse_base_args
     return parse_base_args()
@@ -685,11 +685,13 @@ def run():
                                         bn_lambda=bn_lbmd,
                                         last_epoch=-1)
 
-    # Multi GPU
+    # Multi GPU - supports torchrun for distributed training
     if args.world_size > 1:
+        # Use nccl backend for better GPU performance
+        # When using torchrun, environment variables are already set
         torch.distributed.init_process_group(
-            backend='gloo',
-            init_method='tcp://127.0.0.1:23457',
+            backend='nccl',
+            init_method='env://' if os.environ.get('RANK') else 'tcp://127.0.0.1:23457',
             world_size=args.world_size,
             rank=args.rank)
         anchornet = nn.parallel.DistributedDataParallel(anchornet.cuda())

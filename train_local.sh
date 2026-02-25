@@ -1,4 +1,4 @@
-CUDA_VISIBLE_DEVICES=7 python train_graspnet_local.py \
+CUDA_VISIBLE_DEVICES=7 python train_local.py \
 --world-size 1 \
 --rank 0 \
 --alpha 0.02 \

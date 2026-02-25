@@ -1,5 +1,6 @@
 import itertools
 import logging
+import os
 from time import time
 
 import numpy as np
@@ -782,10 +783,11 @@ def run():
 
     # multi gpu
     if args.world_size > 1:
-        # network
+        # network - use nccl backend for better GPU performance
+        # When using torchrun, environment variables are already set
         torch.distributed.init_process_group(
-            backend='gloo',
-            init_method='tcp://127.0.0.1:23456',
+            backend='nccl',
+            init_method='env://' if os.environ.get('RANK') else 'tcp://127.0.0.1:23456',
             world_size=args.world_size,
             rank=args.rank)
         anchornet = nn.parallel.DistributedDataParallel(anchornet.cuda())

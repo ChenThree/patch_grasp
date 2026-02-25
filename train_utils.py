@@ -33,15 +33,15 @@ def log_acc_str(name, T, F):
 
 def parse_args():
     parser = argparse.ArgumentParser(description='Train network')
-    # torch ddp
+    # torch ddp - auto-detect from torchrun environment variables
     parser.add_argument('--world-size',
                         type=int,
-                        default=1,
-                        help='torch ddp process count')
+                        default=int(os.environ.get('WORLD_SIZE', 1)),
+                        help='torch ddp process count (auto-detected from env)')
     parser.add_argument('--rank',
                         type=int,
-                        default=0,
-                        help='process rank for ddp')
+                        default=int(os.environ.get('RANK', 0)),
+                        help='process rank for ddp (auto-detected from env)')
 
     # 2d net
     parser.add_argument('--hggd-mode',
@@ -307,8 +307,8 @@ def parse_args():
                         default=123,
                         help='Random seed')
 
-    # Point-NN specific arguments (for train_graspnet_local_nn.py)
-    # These have default values so they don't affect train_graspnet_local.py
+    # Point-NN specific arguments (for train_local_nn.py)
+    # These have default values so they don't affect train_local.py
     parser.add_argument(
         '--memory-bank-size',
         type=int,

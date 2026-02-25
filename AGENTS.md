@@ -49,16 +49,16 @@ The project is built on top of the GraspNet-1Billion dataset and supports both R
 ├── pointnet2_ops_lib/         # CUDA extensions for PointNet++
 │   └── setup.py              # Build script for CUDA ops
 ├── Training Scripts
-│   ├── train_graspnet_local.py      # Main training script
-│   ├── train_graspnet_distill.py    # Knowledge distillation training
+│   ├── train_local.py      # Main training script
+│   ├── train_distill.py    # Knowledge distillation training
 │   └── train_utils.py               # Training utilities
 ├── Testing Scripts
-│   ├── test_graspnet_2d_heuristic_search.py      # Heuristic search testing
-│   ├── test_graspnet_2d_heuristic_search_plus2.py # Enhanced heuristic search
-│   ├── test_graspnet_heatmap.py                  # Heatmap-based testing
-│   ├── test_graspnet_fps.py                      # FPS-based testing
-│   ├── test_graspnet_graspness.py                # Graspness-based testing
-│   └── test_graspnet_oriented.py                 # Orientation-aware testing
+│   ├── test_2d_heuristic_search.py      # Heuristic search testing
+│   ├── test_2d_heuristic_search_plus2.py # Enhanced heuristic search
+│   ├── test_heatmap.py                  # Heatmap-based testing
+│   ├── test_fps.py                      # FPS-based testing
+│   ├── test_graspness.py                # Graspness-based testing
+│   └── test_oriented.py                 # Orientation-aware testing
 ├── Demo Scripts
 │   ├── demo.py                      # Standard demo
 │   ├── demo_heuristic_search.py     # Heuristic search demo
@@ -71,8 +71,8 @@ The project is built on top of the GraspNet-1Billion dataset and supports both R
 │   ├── dynamic_generate.py          # Dynamic data generation
 │   └── convert_grasps.py            # Grasp format conversion
 └── Shell Scripts
-    ├── train_graspnet_local.sh      # Training launcher
-    ├── test_graspnet_*.sh           # Testing launchers
+    ├── train_local.sh      # Training launcher
+    ├── test_*.sh           # Testing launchers
     ├── demo.sh                      # Demo launcher
     └── execute_grasp.sh             # Robot execution launcher
 ```
@@ -122,10 +122,10 @@ pre-commit run --all-files
 
 ## Training Commands
 
-### Main Training (train_graspnet_local.py)
+### Main Training (train_local.py)
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 python train_graspnet_local.py \
+CUDA_VISIBLE_DEVICES=0 python train_local.py \
   --world-size 1 \
   --rank 0 \
   --epochs 10 \
@@ -173,7 +173,7 @@ CUDA_VISIBLE_DEVICES=0 python train_graspnet_local.py \
 ### Heuristic Search Testing
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 python test_graspnet_2d_heuristic_search_plus2.py \
+CUDA_VISIBLE_DEVICES=0 python test_2d_heuristic_search_plus2.py \
   --center-num 100 \
   --anchor-w 60 \
   --norm-space \
@@ -193,7 +193,7 @@ CUDA_VISIBLE_DEVICES=0 python test_graspnet_2d_heuristic_search_plus2.py \
 ### Standard Testing
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 python test_graspnet_graspness.py \
+CUDA_VISIBLE_DEVICES=0 python test_graspness.py \
   --center-num 192 \
   --anchor-num 7 \
   --anchor-w 80 \
@@ -287,7 +287,7 @@ The project does not use traditional unit tests. Instead, it relies on:
 ## Development Workflow
 
 1. **Data Preparation**: Run `save_local_data_with_patch.py` to generate local patch data
-2. **Training**: Use `train_graspnet_local.sh` with appropriate hyperparameters
+2. **Training**: Use `train_local.sh` with appropriate hyperparameters
 3. **Evaluation**: Run test scripts to evaluate on validation/test scenes
 4. **Demo**: Test on sample images using `demo.sh`
 5. **Deployment**: Use `execute_grasp.py` for real robot experiments
