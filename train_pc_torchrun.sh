@@ -20,6 +20,10 @@ echo "Number of GPUs: $NGPUS"
 echo "CUDA_VISIBLE_DEVICES: $GPU_LIST"
 echo "========================================="
 
+# Set unique MASTER_PORT to avoid conflicts with other training jobs
+MASTER_PORT=$((10000 + RANDOM % 50000))
+echo "MASTER_PORT: $MASTER_PORT"
+
 # Training configuration
 DESCRIPTION='pointpn_realsense'
 
@@ -76,7 +80,7 @@ USE_INFO=true
 ANCHOR_SHIFT=true
 
 # Build command
-cmd="CUDA_VISIBLE_DEVICES=$GPU_LIST torchrun \
+cmd="CUDA_VISIBLE_DEVICES=$GPU_LIST MASTER_PORT=$MASTER_PORT torchrun \
     --nnodes=1 \
     --nproc_per_node=$NGPUS \
     --rdzv_backend=c10d \
