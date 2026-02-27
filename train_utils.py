@@ -9,6 +9,7 @@ import sys
 import numpy as np
 import tensorboardX
 import torch
+import torch.distributed as dist
 import torch.multiprocessing as mp
 import torch.nn as nn
 import torch.optim as optim
@@ -39,13 +40,14 @@ def is_main_process():
 
 def rank0_log(message, level=logging.INFO):
     """Log message only on main process (rank 0).
-    
+
     Args:
         message: Log message
         level: Logging level (default: INFO)
     """
     if is_main_process():
         logging.log(level, message)
+
 
 from customgraspnetAPI import Grasp, GraspGroup, GraspNetEval
 from dataset.collision_detector import ModelFreeCollisionDetector
@@ -58,7 +60,7 @@ eval_scale = np.linspace(0.2, 1, 5)
 
 def get_rank():
     """Get current process rank from environment variable.
-    
+
     Returns:
         int: Current rank (0 if not in distributed mode)
     """
@@ -67,7 +69,7 @@ def get_rank():
 
 def is_main_process():
     """Check if current process is the main process (rank 0).
-    
+
     Returns:
         bool: True if rank 0, False otherwise
     """
@@ -92,11 +94,17 @@ def parse_args():
                         type=int,
                         default=int(os.environ.get('RANK', 0)),
                         help='process rank for ddp (auto-detected from env)')
+    parser.add_argument('--local-rank',
+                        type=int,
+                        default=int(os.environ.get('LOCAL_RANK', 0)),
+                        help='local rank for ddp (auto-detected from env)')
     # shell script path for saving to log
-    parser.add_argument('--shell-script',
-                        type=str,
-                        default=None,
-                        help='Path to the shell script used for training (for saving to log folder)')
+    parser.add_argument(
+        '--shell-script',
+        type=str,
+        default=None,
+        help=
+        'Path to the shell script used for training (for saving to log folder)')
 
     # 2d net
     parser.add_argument('--hggd-mode',
@@ -429,33 +437,48 @@ def prepare_torch(args):
 
 def prepare_logger(args, mode='train'):
     # Set-up output directories
-    net_desc = datetime.datetime.now().strftime('%y%m%d_%H%M%S')
-    net_desc = net_desc + '_' + args.description
-    if mode == 'test':
-        net_desc = 'test' + net_desc
+    # Only rank 0 generates timestamp to ensure all ranks use the same folder
+    if is_main_process():
+        net_desc = datetime.datetime.now().strftime('%y%m%d_%H%M%S')
+        net_desc = net_desc + '_' + args.description
+        if mode == 'test':
+            net_desc = 'test' + net_desc
+        save_folder = os.path.join(args.logdir, net_desc)
+        # Create directory only on rank 0
+        if not os.path.exists(save_folder):
+            os.makedirs(save_folder, exist_ok=True)
+    else:
+        # Other ranks will get the path from broadcast
+        save_folder = None
 
-    save_folder = os.path.join(args.logdir, net_desc)
-    # All ranks create directory (to avoid race conditions)
-    if not os.path.exists(save_folder):
-        os.makedirs(save_folder, exist_ok=True)
-    
+    # Broadcast save_folder from rank 0 to all ranks
+    if dist.is_initialized():
+        # Convert to list for broadcast
+        if is_main_process():
+            folder_list = [save_folder]
+        else:
+            folder_list = [None]
+        dist.broadcast_object_list(folder_list, src=0)
+        save_folder = folder_list[0]
+
     # Only rank 0 initializes tensorboard and saves files
     if is_main_process():
         tb = tensorboardX.SummaryWriter(save_folder)
-        
+
         # Save commandline args
         if args is not None:
             params_path = os.path.join(save_folder, 'commandline_args.json')
             with open(params_path, 'w') as f:
                 json.dump(vars(args), f)
-            
+
             # Save shell script if provided
-            if args.shell_script is not None and os.path.exists(args.shell_script):
+            if args.shell_script is not None and os.path.exists(
+                    args.shell_script):
                 import shutil
                 script_name = os.path.basename(args.shell_script)
                 script_save_path = os.path.join(save_folder, script_name)
                 shutil.copy2(args.shell_script, script_save_path)
-        
+
         # Initialize logging to file (only rank 0)
         logging.root.handlers = []
         logging.basicConfig(
@@ -468,19 +491,19 @@ def prepare_logger(args, mode='train'):
         console = logging.StreamHandler()
         console.setLevel(logging.DEBUG)
         # set a format which is simpler for console use
-        formatter = logging.Formatter('%(name)-12s: %(levelname)-8s %(message)s')
+        formatter = logging.Formatter(
+            '%(name)-12s: %(levelname)-8s %(message)s')
         console.setFormatter(formatter)
         # add the handler to the root logger
         logging.getLogger('').addHandler(console)
-        
+
         if args.shell_script is not None and os.path.exists(args.shell_script):
             logging.info(f'Saved shell script to {script_save_path}')
     else:
         # Other ranks: disable logging to file, only console
         logging.root.handlers = []
-        logging.basicConfig(
-            level=logging.WARNING,
-            format='%(name)-12s: %(levelname)-8s %(message)s')
+        logging.basicConfig(level=logging.WARNING,
+                            format='%(name)-12s: %(levelname)-8s %(message)s')
         tb = None
 
     return tb, save_folder

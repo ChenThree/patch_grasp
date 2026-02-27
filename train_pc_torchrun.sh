@@ -1,8 +1,7 @@
 #!/bin/bash
-# NCCL environment variables to avoid conflicts with other training jobs
-export NCCL_P2P_DISABLE=0
-export NCCL_IB_DISABLE=1
-export NCCL_SOCKET_IFNAME=lo
+# Use gloo backend for distributed training (more stable than NCCL in this environment)
+# To use NCCL instead, set USE_NCCL=1
+# export USE_NCCL=1
 # Training script for PointPN based grasp network with point cloud input using torchrun
 # Usage: bash train_pc_torchrun.sh [num_gpus]
 
@@ -49,11 +48,11 @@ SCENE_R=100
 SAVE_FREQ=1
 SCENE_INTERVAL=1
 VIEW_INTERVAL=1
-BATCH_SIZE=4
+BATCH_SIZE=2
 CENTER_NUM=128
-STEP_CNT=2
+STEP_CNT=4
 LR=3e-3
-GROUP_NUM=512
+GROUP_NUM=256
 ANCHOR_NUM=7
 ANCHOR_K=6
 ANCHOR_Z=20

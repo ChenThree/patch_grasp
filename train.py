@@ -74,7 +74,8 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
     batch_idx = -1
     with torch.no_grad():
         for anchor_data, rgb, depth, grasppaths, gtdepth, fullpcs, cameras in tqdm(
-                val_data, desc='valid', ncols=80, disable=not is_main_process()):
+                val_data, desc='valid', ncols=80,
+                disable=not is_main_process()):
             batch_idx += 1
             camera = cameras[0]
             rgb, depth, gtdepth = rgb.cuda(), depth.cuda(), gtdepth.cuda()
@@ -379,10 +380,8 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
 
     data_start = time()
     data_time = 0
-    for idxs, _, _, _, data_list, camera_list in tqdm(train_data,
-                                                      desc='train',
-                                                      ncols=80,
-                                                      disable=not is_main_process()):
+    for idxs, _, _, _, data_list, camera_list in tqdm(
+            train_data, desc='train', ncols=80, disable=not is_main_process()):
         # print(camera_list)
         data_time += time() - data_start
         batch_idx += 1
@@ -580,17 +579,21 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
                 data_time = 0
                 start = time()
                 # print loss stat
-                log_theta_loss(epoch, batch_idx,
-                               sum_theta_loss + sum_local_loss + sum_offset_loss,
-                               sum_theta_loss, sum_theta_loss_d, log_batch_cnt)
+                log_theta_loss(
+                    epoch, batch_idx,
+                    sum_theta_loss + sum_local_loss + sum_offset_loss,
+                    sum_theta_loss, sum_theta_loss_d, log_batch_cnt)
                 logging.info(
                     f'multi_cls_loss: {sum_local_loss / log_batch_cnt:.4f}')
-                logging.info(f'offset_loss: {sum_offset_loss / log_batch_cnt:.4f}')
+                logging.info(
+                    f'offset_loss: {sum_offset_loss / log_batch_cnt:.4f}')
                 if args.use_grl:
                     logging.info(
-                        f'sum_domain_loss: {sum_domain_loss / log_batch_cnt:.4f}')
+                        f'sum_domain_loss: {sum_domain_loss / log_batch_cnt:.4f}'
+                    )
                 logging.info(
-                    f'valid center == {valid_center_num / total_center_num:.2f}')
+                    f'valid center == {valid_center_num / total_center_num:.2f}'
+                )
             # reset loss stat
             valid_center_num, total_center_num = 0, 0
             sum_local_loss = 0
@@ -792,21 +795,29 @@ def run():
 
     # multi gpu
     if args.world_size > 1:
-        # network - use nccl backend by default, gloo if NCCL fails
-        # When using torchrun, environment variables are already set
-        backend = 'nccl' if os.environ.get('USE_GLOO') is None else 'gloo'
+        # network - use gloo backend by default for better compatibility
+        # gloo is more stable than nccl in this environment
+        backend = 'gloo' if os.environ.get('USE_NCCL') is None else 'nccl'
         torch.distributed.init_process_group(
             backend=backend,
-            init_method='env://' if os.environ.get('RANK') else 'tcp://127.0.0.1:23456',
+            init_method='env://'
+            if os.environ.get('RANK') else 'tcp://127.0.0.1:23456',
             world_size=args.world_size,
             rank=args.rank)
         # Synchronize all processes before creating DDP models
         torch.distributed.barrier()
-        anchornet = nn.parallel.DistributedDataParallel(anchornet.cuda())
-        localnet = nn.parallel.DistributedDataParallel(localnet.cuda())
+        # Set device for current process (each process uses one GPU)
+        torch.cuda.set_device(args.local_rank)
+        anchornet = nn.parallel.DistributedDataParallel(
+            anchornet.cuda(args.local_rank))
+        localnet = nn.parallel.DistributedDataParallel(
+            localnet.cuda(args.local_rank))
         # sampler
         train_sampler = torch.utils.data.distributed.DistributedSampler(Dataset)
     else:
+        # Single process mode - use DataParallel which utilizes all visible GPUs
+        # Note: DataParallel will use ALL GPUs in CUDA_VISIBLE_DEVICES, not just one
+        # To use only specific GPU, set CUDA_VISIBLE_DEVICES accordingly
         anchornet = nn.parallel.DataParallel(anchornet.cuda())
         localnet = nn.parallel.DataParallel(localnet.cuda())
         train_sampler = None

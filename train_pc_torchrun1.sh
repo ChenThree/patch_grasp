@@ -1,4 +1,7 @@
 #!/bin/bash
+# Use gloo backend for distributed training (more stable than NCCL in this environment)
+# To use NCCL instead, set USE_NCCL=1
+# export USE_NCCL=1
 # Training script for PointCloud based grasp network with point cloud input using torchrun
 # Usage: bash train_pc_torchrun.sh [num_gpus]
 
@@ -19,6 +22,10 @@ echo "Training LocalGraspNet (PC mode) with torchrun"
 echo "Number of GPUs: $NGPUS"
 echo "CUDA_VISIBLE_DEVICES: $GPU_LIST"
 echo "========================================="
+
+# Set unique MASTER_PORT to avoid conflicts with other training jobs
+MASTER_PORT=$((10000 + RANDOM % 50000))
+echo "MASTER_PORT: $MASTER_PORT"
 
 # Training configuration
 DESCRIPTION='pointmlp_realsense'
@@ -76,7 +83,7 @@ USE_INFO=true
 ANCHOR_SHIFT=true
 
 # Build command
-cmd="CUDA_VISIBLE_DEVICES=$GPU_LIST torchrun \
+cmd="CUDA_VISIBLE_DEVICES=$GPU_LIST MASTER_PORT=$MASTER_PORT torchrun \
     --nnodes=1 \
     --nproc_per_node=$NGPUS \
     --rdzv_backend=c10d \
