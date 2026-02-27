@@ -1,4 +1,8 @@
 #!/bin/bash
+# NCCL environment variables to avoid conflicts with other training jobs
+export NCCL_P2P_DISABLE=0
+export NCCL_IB_DISABLE=1
+export NCCL_SOCKET_IFNAME=lo
 # Training script for HybridPointNN using torchrun for multi-GPU distributed training
 # Usage: bash train_hybrid_torchrun.sh [num_gpus]
 
