@@ -37,7 +37,7 @@ CHECKPOINT='logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_rea
 # Training hyperparameters
 EPOCHS=10
 SCENE_L=0
-SCENE_R=100
+SCENE_R=10
 SAVE_FREQ=1
 SCENE_INTERVAL=1
 VIEW_INTERVAL=1
@@ -80,7 +80,7 @@ cmd="CUDA_VISIBLE_DEVICES=$GPU_LIST torchrun \
     --nnodes=1 \
     --nproc_per_node=$NGPUS \
     --rdzv_backend=c10d \
-    --rdzv_endpoint=localhost:29503 \
+    --rdzv_endpoint=localhost:0 \
     train.py \
     --epochs $EPOCHS \
     --save-freq $SAVE_FREQ \

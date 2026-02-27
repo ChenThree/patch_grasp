@@ -69,7 +69,7 @@ CUDA_VISIBLE_DEVICES=$GPU_LIST torchrun \
     --nnodes=1 \
     --nproc_per_node=$NGPUS \
     --rdzv_backend=c10d \
-    --rdzv_endpoint=localhost:29502 \
+    --rdzv_endpoint=localhost:0 \
     train.py \
     --world-size 1 \
     --rank 0 \
