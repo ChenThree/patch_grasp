@@ -652,8 +652,7 @@ def run():
 
     # prepare for trainning
     prepare_torch(args)
-    if args.rank == 0 or args.world_size <= 1:
-        tb, save_folder = prepare_logger(args)
+    tb, save_folder = prepare_logger(args)
 
     if is_main_process():
         logging.info('camera-invariant args:')

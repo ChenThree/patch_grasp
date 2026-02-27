@@ -403,40 +403,53 @@ def prepare_logger(args, mode='train'):
         net_desc = 'test' + net_desc
 
     save_folder = os.path.join(args.logdir, net_desc)
+    # All ranks create directory (to avoid race conditions)
     if not os.path.exists(save_folder):
-        os.makedirs(save_folder)
-    tb = tensorboardX.SummaryWriter(save_folder)
-
-    # Save commandline args
-    if args is not None:
-        params_path = os.path.join(save_folder, 'commandline_args.json')
-        with open(params_path, 'w') as f:
-            json.dump(vars(args), f)
+        os.makedirs(save_folder, exist_ok=True)
+    
+    # Only rank 0 initializes tensorboard and saves files
+    if is_main_process():
+        tb = tensorboardX.SummaryWriter(save_folder)
         
-        # Save shell script if provided
+        # Save commandline args
+        if args is not None:
+            params_path = os.path.join(save_folder, 'commandline_args.json')
+            with open(params_path, 'w') as f:
+                json.dump(vars(args), f)
+            
+            # Save shell script if provided
+            if args.shell_script is not None and os.path.exists(args.shell_script):
+                import shutil
+                script_name = os.path.basename(args.shell_script)
+                script_save_path = os.path.join(save_folder, script_name)
+                shutil.copy2(args.shell_script, script_save_path)
+        
+        # Initialize logging to file (only rank 0)
+        logging.root.handlers = []
+        logging.basicConfig(
+            level=logging.INFO,
+            filename='{0}/{1}.log'.format(save_folder, 'log'),
+            format=
+            '[%(asctime)s] {%(pathname)s:%(lineno)d} %(levelname)s - %(message)s',
+            datefmt='%H:%M:%S')
+        # set up logging to console
+        console = logging.StreamHandler()
+        console.setLevel(logging.DEBUG)
+        # set a format which is simpler for console use
+        formatter = logging.Formatter('%(name)-12s: %(levelname)-8s %(message)s')
+        console.setFormatter(formatter)
+        # add the handler to the root logger
+        logging.getLogger('').addHandler(console)
+        
         if args.shell_script is not None and os.path.exists(args.shell_script):
-            import shutil
-            script_name = os.path.basename(args.shell_script)
-            script_save_path = os.path.join(save_folder, script_name)
-            shutil.copy2(args.shell_script, script_save_path)
             logging.info(f'Saved shell script to {script_save_path}')
-
-    # Initialize logging
-    logging.root.handlers = []
-    logging.basicConfig(
-        level=logging.INFO,
-        filename='{0}/{1}.log'.format(save_folder, 'log'),
-        format=
-        '[%(asctime)s] {%(pathname)s:%(lineno)d} %(levelname)s - %(message)s',
-        datefmt='%H:%M:%S')
-    # set up logging to console
-    console = logging.StreamHandler()
-    console.setLevel(logging.DEBUG)
-    # set a format which is simpler for console use
-    formatter = logging.Formatter('%(name)-12s: %(levelname)-8s %(message)s')
-    console.setFormatter(formatter)
-    # add the handler to the root logger
-    logging.getLogger('').addHandler(console)
+    else:
+        # Other ranks: disable logging to file, only console
+        logging.root.handlers = []
+        logging.basicConfig(
+            level=logging.WARNING,
+            format='%(name)-12s: %(levelname)-8s %(message)s')
+        tb = None
 
     return tb, save_folder
 
