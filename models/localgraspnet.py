@@ -293,9 +293,11 @@ class PointMultiGraspNet(nn.Module):
                                         device='cuda')
             features = self.minfcnn(mink_input, return_maps=False).F
         elif self.mode == 'pointpn':
+            # Point_PN expects: forward(x, xyz) where x is features, xyz is coordinates
+            # points: [B, N, 6] -> [xyz: 0-2, rgb: 3-5]
             features = self.pointpn(
-                points.transpose(1, 2).contiguous(), points[...,
-                                                            3:].contiguous())
+                points[..., 3:].transpose(1, 2).contiguous(),  # features: RGB [B, 3, N]
+                points[..., :3].contiguous())  # xyz coordinates [B, N, 3]
         elif self.mode == 'pointnn':
             # Point-NN takes xyz as input [B, N, 3] (non-parametric)
             # Point_NN.forward() internally permutes to [B, 3, N]

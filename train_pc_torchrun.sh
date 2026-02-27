@@ -15,13 +15,13 @@ else
 fi
 
 echo "========================================="
-echo "Training PointPN (PC mode) with torchrun"
+echo "Training LocalGraspNet (PC mode) with torchrun"
 echo "Number of GPUs: $NGPUS"
 echo "CUDA_VISIBLE_DEVICES: $GPU_LIST"
 echo "========================================="
 
 # Training configuration
-DESCRIPTION='pointpmlp_realsense'
+DESCRIPTION='pointpn_realsense'
 
 # Dataset paths
 DATASET_PATH='/ssd2/grasp_group/6dto2drefine_realsense'
@@ -41,9 +41,9 @@ SCENE_R=100
 SAVE_FREQ=1
 SCENE_INTERVAL=1
 VIEW_INTERVAL=1
-BATCH_SIZE=2
+BATCH_SIZE=4
 CENTER_NUM=128
-STEP_CNT=4
+STEP_CNT=2
 LR=3e-3
 GROUP_NUM=512
 ANCHOR_NUM=7
@@ -61,7 +61,7 @@ NUM_WORKERS=4
 NOISE=0
 
 # Network configuration
-MODE='pointmlp'
+MODE='pointpn'
 MODEL_TYPE='small'
 OPTIM='adamw'
 HGGD_MODE='50'
