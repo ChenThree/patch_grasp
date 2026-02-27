@@ -45,7 +45,7 @@ CHECKPOINT='logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_rea
 # Training hyperparameters
 EPOCHS=10
 SCENE_L=0
-SCENE_R=10
+SCENE_R=100
 SAVE_FREQ=1
 SCENE_INTERVAL=1
 VIEW_INTERVAL=1

@@ -792,10 +792,11 @@ def run():
 
     # multi gpu
     if args.world_size > 1:
-        # network - use nccl backend for better GPU performance
+        # network - use nccl backend by default, gloo if NCCL fails
         # When using torchrun, environment variables are already set
+        backend = 'nccl' if os.environ.get('USE_GLOO') is None else 'gloo'
         torch.distributed.init_process_group(
-            backend='nccl',
+            backend=backend,
             init_method='env://' if os.environ.get('RANK') else 'tcp://127.0.0.1:23456',
             world_size=args.world_size,
             rank=args.rank)
