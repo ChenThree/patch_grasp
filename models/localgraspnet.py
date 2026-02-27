@@ -294,9 +294,10 @@ class PointMultiGraspNet(nn.Module):
             features = self.minfcnn(mink_input, return_maps=False).F
         elif self.mode == 'pointpn':
             # Point_PN expects: forward(x, xyz) where x is features, xyz is coordinates
-            # points: [B, N, 6] -> [xyz: 0-2, rgb: 3-5]
+            # points: [B, N, 6] -> [xyz: 0-2, features: 3-5] (features can be rgb or other)
+            # in_dim=6, so pass all 6 channels as features, and xyz as coordinates
             features = self.pointpn(
-                points[..., 3:].transpose(1, 2).contiguous(),  # features: RGB [B, 3, N]
+                points.transpose(1, 2).contiguous(),  # features: all channels [B, 6, N]
                 points[..., :3].contiguous())  # xyz coordinates [B, N, 3]
         elif self.mode == 'pointnn':
             # Point-NN takes xyz as input [B, N, 3] (non-parametric)
