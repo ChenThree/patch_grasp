@@ -799,6 +799,8 @@ def run():
             init_method='env://' if os.environ.get('RANK') else 'tcp://127.0.0.1:23456',
             world_size=args.world_size,
             rank=args.rank)
+        # Synchronize all processes before creating DDP models
+        torch.distributed.barrier()
         anchornet = nn.parallel.DistributedDataParallel(anchornet.cuda())
         localnet = nn.parallel.DistributedDataParallel(localnet.cuda())
         # sampler
