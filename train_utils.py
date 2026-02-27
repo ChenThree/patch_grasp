@@ -60,6 +60,11 @@ def parse_args():
                         type=int,
                         default=int(os.environ.get('RANK', 0)),
                         help='process rank for ddp (auto-detected from env)')
+    # shell script path for saving to log
+    parser.add_argument('--shell-script',
+                        type=str,
+                        default=None,
+                        help='Path to the shell script used for training (for saving to log folder)')
 
     # 2d net
     parser.add_argument('--hggd-mode',
@@ -407,6 +412,14 @@ def prepare_logger(args, mode='train'):
         params_path = os.path.join(save_folder, 'commandline_args.json')
         with open(params_path, 'w') as f:
             json.dump(vars(args), f)
+        
+        # Save shell script if provided
+        if args.shell_script is not None and os.path.exists(args.shell_script):
+            import shutil
+            script_name = os.path.basename(args.shell_script)
+            script_save_path = os.path.join(save_folder, script_name)
+            shutil.copy2(args.shell_script, script_save_path)
+            logging.info(f'Saved shell script to {script_save_path}')
 
     # Initialize logging
     logging.root.handlers = []

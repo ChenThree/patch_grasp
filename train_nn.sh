@@ -107,6 +107,8 @@ if [ "$USE_MLP_HEADS" = true ]; then
   cmd="${cmd} --use-mlp-heads"
 fi
 
+cmd="${cmd} --shell-script \"$0\""
+
 echo "Running command:"
 echo ${cmd}
 eval ${cmd}

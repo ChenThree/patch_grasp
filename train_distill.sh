@@ -37,4 +37,5 @@ CUDA_VISIBLE_DEVICES=0 python train_distill.py \
 --local-data-path '/ssd2/grasp_group/local_data_realsense_random_sig64x0.5_0.06-0.12_25600x256x512_patch64_half' \
 --description 'graspnet_patch_fitnet_realsense' \
 --checkpoint './logs/231206_031135_graspnet_patch_gt_realsense/epoch_11_acc_0.974_cover_0.802' \
---hggd-checkpoint './logs/checkpoint/graspnet_hggd_realsense'
+--hggd-checkpoint './logs/checkpoint/graspnet_hggd_realsense' \
+--shell-script "$0"

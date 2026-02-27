@@ -43,4 +43,5 @@ CUDA_VISIBLE_DEVICES=7 python train_local.py \
 --local-data-path '/ssd2/grasp_group/local_realsense_adapt_obj_0.02-rand0.1_512x64' \
 --description 'graspnet_adapt_norm_pointpn_realsense' \
 --hggd-checkpoint './checkpoints/graspnet_hggd_realsense' \
---checkpoint 'logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_realsense/epoch_9_acc_0.946_cover_0.813'
+--checkpoint 'logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_realsense/epoch_9_acc_0.946_cover_0.813' \
+--shell-script "$0"

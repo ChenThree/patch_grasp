@@ -107,4 +107,5 @@ CUDA_VISIBLE_DEVICES=$GPU_LIST torchrun \
     --local-data-path $LOCAL_DATA_PATH \
     --hggd-checkpoint $HGGD_CHECKPOINT \
     --checkpoint $CHECKPOINT \
-    --description $DESCRIPTION
+    --description $DESCRIPTION \
+    --shell-script "$0"

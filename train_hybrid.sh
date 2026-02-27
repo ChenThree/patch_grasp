@@ -95,6 +95,8 @@ if [ "$ANCHOR_SHIFT" = true ]; then
   cmd="${cmd} --anchor-shift"
 fi
 
+cmd="${cmd} --shell-script \"$0\""
+
 echo "Running command:"
 echo ${cmd}
 eval ${cmd}
