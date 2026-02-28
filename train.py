@@ -111,8 +111,8 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                 rgbd = torch.cat(
                     [
                         rgb_upsampled,  # [B, 3, H, W] RGB
-                        gtxyzs[2:3],  # [B, 1, H, W] Z_gt
-                        gtxyzs[2:3],  # [B, 1, H, W] Z_gt
+                        gtxyzs[:, 2:3],  # [B, 1, H, W] Z_gt
+                        gtxyzs[:, 2:3],  # [B, 1, H, W] Z_gt
                         base_x_expanded,  # [B, 1, H, W] X_base
                         base_y_expanded  # [B, 1, H, W] Y_base
                     ],
@@ -121,8 +121,8 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                 rgbd = torch.cat(
                     [
                         rgb_upsampled,  # [B, 3, H, W] RGB
-                        xyzs[2:3],  # [B, 1, H, W] Z
-                        gtxyzs[2:3],  # [B, 1, H, W] Z_gt
+                        xyzs[:, 2:3],  # [B, 1, H, W] Z
+                        gtxyzs[:, 2:3],  # [B, 1, H, W] Z_gt
                         base_x_expanded,  # [B, 1, H, W] X_base
                         base_y_expanded  # [B, 1, H, W] Y_base
                     ],
