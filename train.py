@@ -90,10 +90,31 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             gtxyzs = val_data.dataset.helper.to_xyz_maps(
                 gtdepth, vanilla=args.use_vanilla_coord)
             # seg local patches
+            # Build rgbd to match training format [RGB, Z, Z_gt, XY_base]
+            # Training patches format: [rgb(3), z(1), z_gt(1), xy_base(2)] = 7 channels
+            base_xy = val_data.dataset.helper.points_x_downscale.cuda(), \
+                      val_data.dataset.helper.points_y_downscale.cuda()
             if args.use_fullpc:
-                rgbd = torch.cat([rgb.squeeze(), gtxyzs.squeeze()], 0)
+                # Use ground truth depth for Z
+                rgbd = torch.cat(
+                    [
+                        rgb.squeeze(),  # [3, H, W] RGB
+                        gtxyzs[2:3],  # [1, H, W] Z_gt (use as both Z and Z_gt)
+                        gtxyzs[2:3],  # [1, H, W] Z_gt
+                        base_xy[0][None],  # [1, H, W] X_base
+                        base_xy[1][None]  # [1, H, W] Y_base
+                    ],
+                    0)
             else:
-                rgbd = torch.cat([rgb.squeeze(), xyzs.squeeze()], 0)
+                rgbd = torch.cat(
+                    [
+                        rgb.squeeze(),  # [3, H, W] RGB
+                        xyzs[2:3],  # [1, H, W] Z
+                        gtxyzs[2:3],  # [1, H, W] Z_gt
+                        base_xy[0][None],  # [1, H, W] X_base
+                        base_xy[1][None]  # [1, H, W] Y_base
+                    ],
+                    0)
             # get labels
             gg_ori_labels = get_ori_grasp_label(grasppaths)
             all_grasp_labels = []
@@ -178,15 +199,14 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             local_patches = local_patches.permute(0, 3, 2, 1).contiguous()
 
             # Reconstruct patches to match training format [rgb, xy, z]
-            # local_patches from grid_sample: [rgb(3), xyz(3)] = [0:3, 3:6]
+            # local_patches from grid_sample: [rgb(3), z(1), z_gt(1), xy_base(2)] = 7 channels
+            # Format: [0:3 RGB, 3:4 Z, 4:5 Z_gt, 5:7 XY_base]
             local_rgbs = local_patches[..., :3]
-            local_xyz = local_patches[..., 3:]
             if args.use_fullpc:
-                # Use ground truth depth for z
-                local_zs = local_xyz[..., 2:3]
+                local_zs = local_patches[..., 4:5]  # Use Z_gt
             else:
-                local_zs = local_xyz[..., 2:3]
-            local_xys = local_xyz[..., :2]
+                local_zs = local_patches[..., 3:4]  # Use Z
+            local_xys = local_patches[..., 5:7]  # XY_base
             if not args.use_vanilla_coord:
                 local_xys = local_xys * local_zs
             local_patches = torch.cat([local_rgbs, local_xys, local_zs], -1)
