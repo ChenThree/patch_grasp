@@ -171,7 +171,8 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                 continue
 
             # using grid sample to downsample and get patches
-            _, w, h = rgbd.shape
+            # rgbd is 4D: [B, C, H, W]
+            _, _, w, h = rgbd.shape
             # construct standard grid
             x = torch.linspace(0,
                                1,
