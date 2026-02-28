@@ -92,13 +92,19 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             # seg local patches
             # Build rgbd to match training format [RGB, Z, Z_gt, XY_base]
             # Training patches format: [rgb(3), z(1), z_gt(1), xy_base(2)] = 7 channels
-            base_xy = val_data.dataset.helper.points_x_downscale.cuda(), \
-                      val_data.dataset.helper.points_y_downscale.cuda()
+            # Use points_x/y (original resolution) to match training data generation
+            base_xy = val_data.dataset.helper.points_x.cuda(), \
+                      val_data.dataset.helper.points_y.cuda()
+            # Upsample rgb to match xyzs resolution (1280x720)
+            rgb_upsampled = F.interpolate(rgb,
+                                          size=xyzs.shape[2:],
+                                          mode='bilinear',
+                                          align_corners=False)
             if args.use_fullpc:
                 # Use ground truth depth for Z
                 rgbd = torch.cat(
                     [
-                        rgb.squeeze(),  # [3, H, W] RGB
+                        rgb_upsampled.squeeze(),  # [3, H, W] RGB
                         gtxyzs[2:3],  # [1, H, W] Z_gt (use as both Z and Z_gt)
                         gtxyzs[2:3],  # [1, H, W] Z_gt
                         base_xy[0][None],  # [1, H, W] X_base
@@ -108,7 +114,7 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             else:
                 rgbd = torch.cat(
                     [
-                        rgb.squeeze(),  # [3, H, W] RGB
+                        rgb_upsampled.squeeze(),  # [3, H, W] RGB
                         xyzs[2:3],  # [1, H, W] Z
                         gtxyzs[2:3],  # [1, H, W] Z_gt
                         base_xy[0][None],  # [1, H, W] X_base
