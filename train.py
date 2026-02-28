@@ -96,31 +96,37 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             base_xy = val_data.dataset.helper.points_x.cuda(), \
                       val_data.dataset.helper.points_y.cuda()
             # Upsample rgb to match xyzs resolution (1280x720)
+            # rgb: [B, 3, H, W] -> rgb_upsampled: [B, 3, H, W]
             rgb_upsampled = F.interpolate(rgb,
                                           size=xyzs.shape[2:],
                                           mode='bilinear',
                                           align_corners=False)
+            # Expand base_xy to match batch size and add channel dimension
+            # base_xy[0/1]: [H, W] -> [B, 1, H, W]
+            B = rgb.shape[0]
+            base_x_expanded = base_xy[0][None, None].expand(B, 1, -1, -1)
+            base_y_expanded = base_xy[1][None, None].expand(B, 1, -1, -1)
             if args.use_fullpc:
                 # Use ground truth depth for Z
                 rgbd = torch.cat(
                     [
-                        rgb_upsampled.squeeze(),  # [3, H, W] RGB
-                        gtxyzs[2:3],  # [1, H, W] Z_gt (use as both Z and Z_gt)
-                        gtxyzs[2:3],  # [1, H, W] Z_gt
-                        base_xy[0][None],  # [1, H, W] X_base
-                        base_xy[1][None]  # [1, H, W] Y_base
+                        rgb_upsampled,  # [B, 3, H, W] RGB
+                        gtxyzs[2:3],  # [B, 1, H, W] Z_gt
+                        gtxyzs[2:3],  # [B, 1, H, W] Z_gt
+                        base_x_expanded,  # [B, 1, H, W] X_base
+                        base_y_expanded  # [B, 1, H, W] Y_base
                     ],
-                    0)
+                    1)  # concat along channel dim
             else:
                 rgbd = torch.cat(
                     [
-                        rgb_upsampled.squeeze(),  # [3, H, W] RGB
-                        xyzs[2:3],  # [1, H, W] Z
-                        gtxyzs[2:3],  # [1, H, W] Z_gt
-                        base_xy[0][None],  # [1, H, W] X_base
-                        base_xy[1][None]  # [1, H, W] Y_base
+                        rgb_upsampled,  # [B, 3, H, W] RGB
+                        xyzs[2:3],  # [B, 1, H, W] Z
+                        gtxyzs[2:3],  # [B, 1, H, W] Z_gt
+                        base_x_expanded,  # [B, 1, H, W] X_base
+                        base_y_expanded  # [B, 1, H, W] Y_base
                     ],
-                    0)
+                    1)  # concat along channel dim
             # get labels
             gg_ori_labels = get_ori_grasp_label(grasppaths)
             all_grasp_labels = []
@@ -197,12 +203,15 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             # normalize to [-1, 1]
             grid_idxs = grid_idxs / torch.FloatTensor([(h - 1),
                                                        (w - 1)]).cuda() * 2 - 1
-            local_patches = F.grid_sample(rgbd[None].expand(
-                len(centers_t), -1, -1, -1),
+            # rgbd: [B, 7, H, W], expand to match number of centers
+            # grid_idxs: [N, S, S, 2] where N is number of centers
+            local_patches = F.grid_sample(rgbd.expand(len(centers_t), -1, -1,
+                                                      -1),
                                           grid_idxs,
                                           mode='nearest',
                                           align_corners=False)
-            local_patches = local_patches.permute(0, 3, 2, 1).contiguous()
+            # local_patches: [N, 7, S, S] -> [N, S, S, 7]
+            local_patches = local_patches.permute(0, 2, 3, 1).contiguous()
 
             # Reconstruct patches to match training format [rgb, xy, z]
             # local_patches from grid_sample: [rgb(3), z(1), z_gt(1), xy_base(2)] = 7 channels
