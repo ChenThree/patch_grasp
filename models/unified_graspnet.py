@@ -19,6 +19,7 @@ from .pointmlp import Model as PointMLP
 from .fusion_modules import (HypergMLPHierarchicalFusion,
                              PerceiverHierarchicalFusion,
                              GatedHierarchicalFusion)
+from .detr_head import GroupDETRGraspHead
 
 
 class PointMLPGeometryEncoder(nn.Module):
@@ -266,13 +267,17 @@ class UnifiedPatchMultiGraspNet(nn.Module):
                  num_points=512,
                  embed_dim=64,
                  dropout_p=0.2,
-                 use_info=True):
+                 use_info=True,
+                 use_detr_head=False,
+                 detr_num_queries=32,
+                 detr_group_size=4):
         super().__init__()
 
         self.k_cls = k_cls
         self.theta_k_cls = theta_k_cls
         self.feat_dim = feat_dim
         self.anchor_w = anchor_w
+        self.use_detr_head = use_detr_head
 
         # Validate options
         if geometry_encoder not in self.GEOMETRY_ENCODERS:
@@ -286,6 +291,10 @@ class UnifiedPatchMultiGraspNet(nn.Module):
         logging.info(f'  Fusion type: {fusion_type}')
         logging.info(f'  Feature dim: {feat_dim}')
         logging.info(f'  Num points: {num_points}')
+        logging.info(f'  Use DETR head: {use_detr_head}')
+        if use_detr_head:
+            logging.info(f'    DETR queries: {detr_num_queries}')
+            logging.info(f'    DETR group size: {detr_group_size}')
 
         # Visual Stream: CoordResNet
         self.visual_encoder = CoordResNet(
@@ -328,15 +337,25 @@ class UnifiedPatchMultiGraspNet(nn.Module):
         elif fusion_type == 'gated':
             self.fusion = GatedHierarchicalFusion(vis_dims, vis_dims)
 
-        # Feature pooling
-        self.pool = nn.AdaptiveAvgPool2d(1)
+        # Feature pooling (only for non-DETR head)
+        if not use_detr_head:
+            self.pool = nn.AdaptiveAvgPool2d(1)
 
         # Grasp Head
-        self.grasp_head = UnifiedGraspHead(feat_dim=feat_dim,
-                                           k_cls=k_cls,
-                                           theta_k_cls=theta_k_cls,
-                                           dropout_p=dropout_p,
-                                           use_info=use_info)
+        if use_detr_head:
+            # Group DETR head (predicts angles, widths, offsets directly)
+            self.grasp_head = GroupDETRGraspHead(feat_dim=feat_dim,
+                                                 num_queries=detr_num_queries,
+                                                 group_size=detr_group_size,
+                                                 query_dim=256,
+                                                 num_decoder_layers=3)
+        else:
+            # Traditional MLP head
+            self.grasp_head = UnifiedGraspHead(feat_dim=feat_dim,
+                                               k_cls=k_cls,
+                                               theta_k_cls=theta_k_cls,
+                                               dropout_p=dropout_p,
+                                               use_info=use_info)
 
         self._init_weights()
 
@@ -358,12 +377,7 @@ class UnifiedPatchMultiGraspNet(nn.Module):
             points: (B, N, 6) Point cloud (xyz + features)
 
         Returns:
-            dict: predictions containing:
-                - theta_cls: (B, theta_k_cls)
-                - theta_offset: (B, theta_k_cls)
-                - width_reg: (B, theta_k_cls)
-                - anchor_cls: (B, k_cls)
-                - offset_reg: (B, k_cls, 3)
+            dict: predictions (format depends on use_detr_head)
         """
         # Visual features (multi-scale)
         # patches: (B, H, W, C) -> (B, C, H, W)
@@ -376,8 +390,14 @@ class UnifiedPatchMultiGraspNet(nn.Module):
         # Fusion
         fused_feats = self.fusion(visual_feats, geom_feats)  # List[Tensor]
 
-        # Pool final features
-        final_feat = self.pool(fused_feats[-1]).flatten(1)  # (B, feat_dim)
+        if self.use_detr_head:
+            # DETR head: use sequence features (B, H*W, C)
+            B, C, H, W = fused_feats[-1].shape
+            final_feat = fused_feats[-1].flatten(2).permute(0, 2,
+                                                            1)  # (B, H*W, C)
+        else:
+            # Traditional head: pool to (B, C)
+            final_feat = self.pool(fused_feats[-1]).flatten(1)  # (B, feat_dim)
 
         # Grasp prediction
         predictions = self.grasp_head(final_feat)
