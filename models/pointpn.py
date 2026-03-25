@@ -150,7 +150,7 @@ class PosE_Geo(nn.Module):
         B, _, G, K = knn_xyz.shape
         feat_dim = self.out_dim // (self.in_dim * 2)
 
-        feat_range = torch.arange(feat_dim).float().cuda()
+        feat_range = torch.arange(feat_dim, device=knn_xyz.device).float()
         dim_embed = torch.pow(self.alpha, feat_range / feat_dim)
         div_embed = torch.div(self.beta * knn_xyz.unsqueeze(-1), dim_embed)
 

@@ -1,7 +1,9 @@
 # Non-Parametric Networks for 3D Point Cloud Classification
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from pointnet2_ops import pointnet2_utils
+from pytorch3d.ops import sample_farthest_points, knn_points, knn_gather
 
 
 def square_distance(src, dst):
@@ -72,18 +74,23 @@ class FPS_kNN(nn.Module):
         self.k_neighbors = k_neighbors
 
     def forward(self, xyz, x):
-        B, N, _ = xyz.shape
+        # xyz: [B, 3, N] coordinates (from Point_NN)
+        # x: [B, N, C] features
+        B, N = x.shape[0], x.shape[1]
 
-        # FPS
-        fps_idx = pointnet2_utils.furthest_point_sample(xyz,
-                                                        self.group_num).long()
-        lc_xyz = index_points(xyz, fps_idx)
-        lc_x = index_points(x, fps_idx)
+        # FPS using pytorch3d
+        # sample_farthest_points expects [B, N, 3], so transpose xyz
+        xyz_t = xyz.permute(0, 2, 1).contiguous()  # [B, 3, N] -> [B, N, 3]
+        _, fps_idx = sample_farthest_points(points=xyz_t, K=self.group_num)
+        lc_xyz = index_points(xyz_t, fps_idx)  # [B, G, 3]
+        lc_x = index_points(x, fps_idx)  # [B, G, C]
 
-        # kNN
-        knn_idx = knn_point(self.k_neighbors, xyz, lc_xyz)
-        knn_xyz = index_points(xyz, knn_idx)
-        knn_x = index_points(x, knn_idx)
+        # kNN using pytorch3d
+        # Ensure k_neighbors doesn't exceed the number of points
+        k = min(self.k_neighbors, N)
+        _, knn_idx, _ = knn_points(lc_xyz, xyz_t, K=k)
+        knn_xyz = knn_gather(xyz_t, knn_idx)  # [B, G, K, 3]
+        knn_x = knn_gather(x, knn_idx)  # [B, G, K, C]
 
         return lc_xyz, lc_x, knn_xyz, knn_x
 
@@ -122,15 +129,23 @@ class LGA(nn.Module):
 
 # Pooling
 class Pooling(nn.Module):
+    """Non-parametric pooling layer.
+
+    Following Point-NN paper: no trainable parameters.
+    Uses simple max/mean aggregation without BatchNorm.
+    """
 
     def __init__(self, out_dim):
         super().__init__()
-        self.out_transform = nn.Sequential(nn.BatchNorm1d(out_dim), nn.GELU())
+        # No trainable parameters - following Point-NN paper
+        self.out_dim = out_dim
 
     def forward(self, knn_x_w):
-        # Feature Aggregation (Pooling)
+        # Feature Aggregation (Pooling) - non-parametric
+        # Max pooling + Average pooling
         lc_x = knn_x_w.max(-1)[0] + knn_x_w.mean(-1)
-        lc_x = self.out_transform(lc_x)
+        # Apply GELU activation (non-parametric)
+        lc_x = F.gelu(lc_x)
         return lc_x
 
 
@@ -144,18 +159,27 @@ class PosE_Initial(nn.Module):
         self.alpha, self.beta = alpha, beta
 
     def forward(self, xyz):
-        B, _, N = xyz.shape
+        # xyz: [B, N, in_dim] - coordinates as features
+        B, N, _ = xyz.shape
+        # Note: feat_dim calculation must ensure out_dim = in_dim * feat_dim * 2
         feat_dim = self.out_dim // (self.in_dim * 2)
+        # Calculate actual output dimension (may differ from self.out_dim if not divisible)
+        actual_out_dim = self.in_dim * feat_dim * 2
 
         feat_range = torch.arange(feat_dim).float().cuda()
         dim_embed = torch.pow(self.alpha, feat_range / feat_dim)
+
+        # xyz: [B, N, in_dim] -> [B, N, in_dim, 1] for broadcasting
         div_embed = torch.div(self.beta * xyz.unsqueeze(-1), dim_embed)
 
         sin_embed = torch.sin(div_embed)
         cos_embed = torch.cos(div_embed)
-        position_embed = torch.stack([sin_embed, cos_embed], dim=4).flatten(3)
-        position_embed = position_embed.permute(0, 1, 3,
-                                                2).reshape(B, self.out_dim, N)
+        # stack along last dim, then flatten to merge sin/cos
+        position_embed = torch.stack([sin_embed, cos_embed], dim=-1).flatten(-2)
+        # position_embed: [B, N, in_dim, feat_dim*2]
+        # Reshape to [B, actual_out_dim, N]
+        position_embed = position_embed.permute(0, 2, 3, 1).reshape(
+            B, actual_out_dim, N)
 
         return position_embed
 
@@ -221,19 +245,27 @@ class EncNP(nn.Module):
             self.Pooling_list.append(Pooling(out_dim))
 
     def forward(self, xyz, x):
+        # Ensure contiguous tensors
+        xyz = xyz.contiguous()
+        x = x.contiguous()
 
         # Raw-point Embedding
+        # x: [B, N, 3] coordinates as initial features
         x = self.raw_point_embed(x)
 
         # Multi-stage Hierarchy
         for i in range(self.num_stages):
             # FPS, kNN
-            xyz, lc_x, knn_xyz, knn_x = self.FPS_kNN_list[i](xyz,
-                                                             x.permute(0, 2, 1))
+            # xyz is [B, 3, N] format (coordinates)
+            lc_xyz, lc_x, knn_xyz, knn_x = self.FPS_kNN_list[i](xyz,
+                                                                x.permute(
+                                                                    0, 2, 1))
             # Local Geometry Aggregation
-            knn_x_w = self.LGA_list[i](xyz, lc_x, knn_xyz, knn_x)
+            knn_x_w = self.LGA_list[i](lc_xyz, lc_x, knn_xyz, knn_x)
             # Pooling
             x = self.Pooling_list[i](knn_x_w)
+            # Update xyz for next stage: lc_xyz is [B, G, 3], need [B, 3, G]
+            xyz = lc_xyz.permute(0, 2, 1).contiguous()
 
         # Global Pooling
         x = x.max(-1)[0] + x.mean(-1)
