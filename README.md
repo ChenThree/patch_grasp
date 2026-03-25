@@ -1,4 +1,37 @@
-# PatchGrasp - Point-NN & Point-PN Integration
+# PatchGrasp
+
+Robotic grasp detection with unified training infrastructure supporting DETR and Anchor-based architectures.
+
+## Quick Start (YAML Config)
+
+### Training with Config File
+
+```bash
+# Single GPU training
+python train_yaml.py --config configs/detr_pointmlp.yaml
+
+# Override parameters
+python train_yaml.py --config configs/detr.yaml --training.epochs 100 --optimizer.lr 0.0005
+
+# Multi-GPU training
+torchrun --nproc_per_node=2 train_yaml.py --config configs/detr.yaml
+
+# Resume from checkpoint
+python train_yaml.py --config configs/detr.yaml --training.resume checkpoints/best_model.pth
+```
+
+### Available Configs
+
+| Config | Description |
+|--------|-------------|
+| `configs/detr_pointmlp.yaml` | DETR + PointMLP |
+| `configs/anchor_baseline.yaml` | Anchor-based baseline |
+
+---
+
+## Legacy Training (Command-line)
+
+### Point-NN & Point-PN Integration
 
 This repository contains the implementation of robotic grasp detection with Point-NN and Point-PN feature extraction.
 
@@ -124,12 +157,30 @@ models/
 ├── pointnn.py                    # Point-NN implementation
 ├── pointpn.py                    # Point-PN implementation
 ├── localgraspnet.py              # PointMultiGraspNet (supports pointmlp/pointpn/pointnn)
-└── localgraspnet_nn.py           # PointNNMultiGraspNet with prototype soft regression
+├── localgraspnet_nn.py           # PointNNMultiGraspNet with prototype soft regression
+├── unified_graspnet.py           # Unified architecture with DETR support
+├── detr_head.py                  # DETR grasp prediction head
+└── fusion_modules.py             # Multi-modal fusion (Hyper-gMLP, Perceiver, Gated)
+
+trainers/                           # Unified training infrastructure
+├── __init__.py
+├── base_trainer.py               # Abstract base class with DDP support
+├── anchor_trainer.py             # Anchor-based training
+├── detr_trainer.py               # DETR-style training
+└── unified_trainer.py            # Auto-detection trainer
+
+utils/
+└── config.py                     # YAML configuration management
+
+configs/                            # Training configurations
+├── detr_pointmlp.yaml            # DETR + PointMLP config
+└── anchor_baseline.yaml          # Anchor-based config
 
 Training:
-├── train.py       # Universal training script (pointmlp/pointpn/pointnn)
-├── train_nn.py    # Training with memory bank (for prototype soft regression)
-└── train_nn.sh    # Launcher for Point-NN with prototype
+├── train_yaml.py                 # Unified YAML-based training (recommended)
+├── train.py                      # Legacy: Universal training script
+├── train_nn.py                   # Legacy: Training with memory bank
+└── train_nn.sh                   # Legacy: Launcher for Point-NN
 
 Tests:
 ├── test_pointpn_grasp.py         # Point-PN test suite
