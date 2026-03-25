@@ -188,6 +188,10 @@ def parse_args():
         type=int,
         default=128,
         help='choose how many centers from 2d predicted heatmap')
+    parser.add_argument('--theta-k-cls',
+                        type=int,
+                        default=6,
+                        help='anchor num for theta')
     parser.add_argument('--anchor-num',
                         type=int,
                         default=7,
@@ -306,6 +310,28 @@ def parse_args():
                         type=int,
                         default=123,
                         help='Random seed')
+
+    # DETR-specific arguments
+    parser.add_argument('--use-detr',
+                        action='store_true',
+                        help='Use DETR-style grasp prediction head')
+    parser.add_argument('--fusion-type',
+                        type=str,
+                        default='hyper_gmlp',
+                        choices=['hyper_gmlp', 'perceiver', 'gated'],
+                        help='Fusion type for unified grasp net')
+    parser.add_argument('--detr-num-queries',
+                        type=int,
+                        default=32,
+                        help='Number of queries for DETR head')
+    parser.add_argument('--detr-group-size',
+                        type=int,
+                        default=4,
+                        help='Group size for Group DETR')
+    parser.add_argument('--weight-decay',
+                        type=float,
+                        default=1e-4,
+                        help='Weight decay for AdamW optimizer')
 
     args = parser.parse_args()
 
