@@ -94,11 +94,13 @@ bash train_pc_torchrun.sh 2
 
 ### 端口分配
 
-每个脚本使用不同的 rendezvous 端口避免冲突：
-- `train_torchrun.sh`: 29499
-- `train_pc_torchrun.sh`: 29500
-- `train_nn_torchrun.sh`: 29501
-- `train_hybrid_torchrun.sh`: 29502
+脚本使用随机端口（`MASTER_PORT=$((10000 + RANDOM % 50000))`）避免冲突。
+
+如需指定特定端口：
+```bash
+export MASTER_PORT=29500
+bash train_torchrun.sh 2
+```
 
 ## Backbone 选择
 
