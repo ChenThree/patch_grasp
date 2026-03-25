@@ -7,10 +7,10 @@
 ### 单卡训练
 
 ```bash
-# 使用默认配置训练（标准脚本）
+# 默认训练：PatchGraspNet（2D 网络，使用 patch 输入）
 bash train.sh
 
-# 使用 PointPN 配置
+# PointCloud 版本（使用点云输入）
 bash train_pc.sh
 
 # 或者直接在命令行指定参数
@@ -41,8 +41,8 @@ CUDA_VISIBLE_DEVICES=4,5 bash train_pc_torchrun.sh 2
 
 | 脚本 | 说明 |
 |------|------|
-| `train.sh` / `train_torchrun.sh` | 标准训练（PointMLP/PointPN/CoordResNet） |
-| `train_pc.sh` / `train_pc_torchrun.sh` | PointPN 训练（使用点云输入） |
+| `train.sh` / `train_torchrun.sh` | **默认**：PatchGraspNet（2D 网络，使用 patch 输入） |
+| `train_pc.sh` / `train_pc_torchrun.sh` | PointCloud 版本（使用点云输入） |
 | `train_nn.sh` / `train_nn_torchrun.sh` | Point-NN 非参数化训练 |
 | `train_hybrid.sh` / `train_hybrid_torchrun.sh` | HybridPointNN（2D CNN + 3D Point-NN）训练 |
 | `train_distill.sh` | 知识蒸馏训练 |
