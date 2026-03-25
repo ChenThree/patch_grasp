@@ -378,11 +378,12 @@ def parse_args():
     parser.add_argument('--use-detr',
                         action='store_true',
                         help='Use DETR-style grasp prediction head')
-    parser.add_argument('--fusion-type',
-                        type=str,
-                        default='hyper_gmlp',
-                        choices=['hyper_gmlp', 'perceiver', 'gated'],
-                        help='Fusion type for unified grasp net')
+    parser.add_argument(
+        '--fusion-type',
+        type=str,
+        default='hyper_gmlp',
+        choices=['hyper_gmlp', 'perceiver', 'gated', 'none'],
+        help='Fusion type for unified grasp net (none=single-stream)')
     parser.add_argument('--detr-num-queries',
                         type=int,
                         default=32,

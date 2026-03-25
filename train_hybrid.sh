@@ -19,10 +19,10 @@ RANK=1
 # ========================================
 # Dataset Paths
 # ========================================
-DATASET_PATH='/ssd2/grasp_group/6dto2drefine_realsense'
+DATASET_PATH='/data/grasp_group/6dto2drefine_realsense'
 SCENE_PATH='/ssd1/grasp_group/graspnet'
-FULLPC_PATH='/ssd1/grasp_group/graspnet'
-GTDEPTH_PATH='/ssd2/grasp_group/graspnet_fullpc_singleview_realsense'
+FULLPC_PATH='/data/grasp_group/graspnet_fullpc'
+GTDEPTH_PATH='/data/grasp_group/graspnet_fullpc_singleview_realsense'
 LOCAL_DATA_PATH='/ssd2/grasp_group/local_realsense_adapt_obj_0.02-rand0.1_512x64'
 
 # ========================================
@@ -35,6 +35,9 @@ CHECKPOINT=''
 # Training Hyperparameters
 # ========================================
 EPOCHS=10
+SCENE_L=0
+SCENE_R=100
+SAVE_FREQ=1
 BATCH_SIZE=2
 CENTER_NUM=64
 STEP_CNT=4
@@ -46,6 +49,13 @@ ANCHOR_Z=20
 ANCHOR_W=60
 EMBED_DIM=128
 PATCH_SIZE=64
+ALL_POINTS_NUM=25600
+LOCAL_GRASP_NUM=500
+GRASP_COUNT=5000
+INPUT_W=640
+INPUT_H=360
+NUM_WORKERS=4
+NOISE=0
 
 # ========================================
 # Hybrid Point-NN Specific
@@ -76,6 +86,7 @@ ANCHOR_SHIFT=true
 cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train.py \
   --world-size ${WORLD_SIZE} \
   --rank ${RANK} \
+  --alpha 0.02 \
   --epochs ${EPOCHS} \
   --batch-size ${BATCH_SIZE} \
   --center-num ${CENTER_NUM} \
@@ -88,12 +99,19 @@ cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train.py \
   --anchor-w ${ANCHOR_W} \
   --embed-dim ${EMBED_DIM} \
   --patch-size ${PATCH_SIZE} \
+  --all-points-num ${ALL_POINTS_NUM} \
+  --local-grasp-num ${LOCAL_GRASP_NUM} \
+  --grasp-count ${GRASP_COUNT} \
+  --input-w ${INPUT_W} \
+  --input-h ${INPUT_H} \
+  --num-workers ${NUM_WORKERS} \
+  --noise ${NOISE} \
   --mode ${MODE} \
   --model-type ${MODEL_TYPE} \
   --optim ${OPTIM} \
   --hggd-mode ${HGGD_MODE} \
-  --scene-l 0 \
-  --scene-r 100 \
+  --scene-l ${SCENE_L} \
+  --scene-r ${SCENE_R} \
   --camera ${CAMERA} \
   --dataset-path ${DATASET_PATH} \
   --scene-path ${SCENE_PATH} \

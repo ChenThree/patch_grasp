@@ -254,8 +254,8 @@ class UnifiedPatchMultiGraspNet(nn.Module):
         use_info: Use info fusion in head
     """
 
-    GEOMETRY_ENCODERS = ['pointmlp', 'se3_vn', 'se3_trans']
-    FUSION_TYPES = ['hyper_gmlp', 'perceiver', 'gated']
+    GEOMETRY_ENCODERS = ['pointmlp', 'se3_vn', 'se3_trans', 'coordresnet']
+    FUSION_TYPES = ['hyper_gmlp', 'perceiver', 'gated', 'none']
 
     def __init__(self,
                  k_cls,
@@ -325,12 +325,31 @@ class UnifiedPatchMultiGraspNet(nn.Module):
             raise NotImplementedError(
                 "SE3-Transformer encoder not yet implemented. Use 'pointmlp' for now."
             )
+        elif geometry_encoder == 'coordresnet':
+            # coordresnet mode uses PointMLP for geometry encoding
+            logging.info(
+                "  'coordresnet' maps to PointMLP for geometry encoding")
+            self.geometry_encoder = PointMLPGeometryEncoder(
+                in_dim=6,
+                num_points=num_points,
+                embed_dim=embed_dim,
+                num_stages=4,
+                target_dims=vis_dims  # Match visual dims
+            )
 
         # Fusion Module
         # Both visual and geometry features now have the same dims
         logging.info(f'  Feature dims (visual & geometry): {vis_dims}')
 
-        if fusion_type == 'hyper_gmlp':
+        if fusion_type == 'none':
+            logging.info(f'  Using single-stream mode (no fusion)')
+            self.fusion = None
+            # Mark single-stream mode: coordresnet uses visual, others use geometry
+            if geometry_encoder == 'coordresnet':
+                self._single_stream_mode = 'visual'
+            else:
+                self._single_stream_mode = 'geometry'
+        elif fusion_type == 'hyper_gmlp':
             self.fusion = HypergMLPHierarchicalFusion(vis_dims, vis_dims)
         elif fusion_type == 'perceiver':
             self.fusion = PerceiverHierarchicalFusion(vis_dims, vis_dims)
@@ -379,22 +398,44 @@ class UnifiedPatchMultiGraspNet(nn.Module):
         Returns:
             dict: predictions (format depends on use_detr_head)
         """
-        # Visual features (multi-scale)
-        # patches: (B, H, W, C) -> (B, C, H, W)
-        patches = patches.permute(0, 3, 1, 2).contiguous()
-        visual_feats = self.visual_encoder(patches)  # List[Tensor]
+        # Single-stream mode optimization: skip unnecessary encoder
+        if self.fusion is None and hasattr(self, '_single_stream_mode'):
+            if self._single_stream_mode == 'visual':
+                # Visual-only mode: only compute visual features
+                patches = patches.permute(0, 3, 1, 2).contiguous()
+                visual_feats = self.visual_encoder(patches)
+                fused_feats = visual_feats
+                # Dummy geom_feats for compatibility
+                geom_feats = visual_feats
+            else:
+                # Geometry-only mode: only compute geometry features
+                geom_feats = self.geometry_encoder(points)
+                fused_feats = geom_feats
+                # Dummy visual_feats for compatibility
+                visual_feats = geom_feats
+        else:
+            # Fusion mode: compute both
+            # Visual features (multi-scale)
+            patches = patches.permute(0, 3, 1, 2).contiguous()
+            visual_feats = self.visual_encoder(patches)  # List[Tensor]
 
-        # Geometry features (multi-scale)
-        geom_feats = self.geometry_encoder(points)  # List[Tensor]
+            # Geometry features (multi-scale)
+            geom_feats = self.geometry_encoder(points)  # List[Tensor]
 
-        # Fusion
-        fused_feats = self.fusion(visual_feats, geom_feats)  # List[Tensor]
+            # Fusion
+            fused_feats = self.fusion(visual_feats, geom_feats)  # List[Tensor]
 
         if self.use_detr_head:
-            # DETR head: use sequence features (B, H*W, C)
-            B, C, H, W = fused_feats[-1].shape
-            final_feat = fused_feats[-1].flatten(2).permute(0, 2,
-                                                            1)  # (B, H*W, C)
+            # DETR head: use sequence features (B, H*W, C) or (B, N, C)
+            last_feat = fused_feats[-1]
+            if last_feat.dim() == 4:
+                # Visual features: (B, C, H, W) -> (B, H*W, C)
+                B, C, H, W = last_feat.shape
+                final_feat = last_feat.flatten(2).permute(0, 2,
+                                                          1)  # (B, H*W, C)
+            else:
+                # Geometry features: (B, N, C) - already in sequence format
+                final_feat = last_feat  # (B, N, C)
         else:
             # Traditional head: pool to (B, C)
             final_feat = self.pool(fused_feats[-1]).flatten(1)  # (B, feat_dim)

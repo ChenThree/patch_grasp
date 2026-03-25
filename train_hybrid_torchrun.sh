@@ -31,10 +31,10 @@ CAMERA='realsense'
 # ========================================
 # Dataset Paths
 # ========================================
-DATASET_PATH='/ssd2/grasp_group/6dto2drefine_realsense'
+DATASET_PATH='/data/grasp_group/6dto2drefine_realsense'
 SCENE_PATH='/ssd1/grasp_group/graspnet'
-FULLPC_PATH='/ssd1/grasp_group/graspnet'
-GTDEPTH_PATH='/ssd2/grasp_group/graspnet_fullpc_singleview_realsense'
+FULLPC_PATH='/data/grasp_group/graspnet_fullpc'
+GTDEPTH_PATH='/data/grasp_group/graspnet_fullpc_singleview_realsense'
 LOCAL_DATA_PATH='/ssd2/grasp_group/local_realsense_adapt_obj_0.02-rand0.1_512x64'
 
 # ========================================
@@ -47,6 +47,8 @@ CHECKPOINT=''
 # Training Hyperparameters
 # ========================================
 EPOCHS=10
+SCENE_L=0
+SCENE_R=100
 SAVE_FREQ=1
 BATCH_SIZE=8
 CENTER_NUM=128
@@ -120,6 +122,8 @@ cmd="CUDA_VISIBLE_DEVICES=$GPU_LIST MASTER_PORT=$MASTER_PORT torchrun \
     --alpha 0.02 \
     --epochs ${EPOCHS} \
     --save-freq ${SAVE_FREQ} \
+    --scene-interval ${SCENE_INTERVAL} \
+    --view-interval ${VIEW_INTERVAL} \
     --batch-size ${BATCH_SIZE} \
     --center-num ${CENTER_NUM} \
     --step-cnt ${STEP_CNT} \
@@ -142,8 +146,8 @@ cmd="CUDA_VISIBLE_DEVICES=$GPU_LIST MASTER_PORT=$MASTER_PORT torchrun \
     --model-type ${MODEL_TYPE} \
     --optim ${OPTIM} \
     --hggd-mode ${HGGD_MODE} \
-    --scene-l 0 \
-    --scene-r 100 \
+    --scene-l ${SCENE_L} \
+    --scene-r ${SCENE_R} \
     --camera ${CAMERA} \
     --dataset-path ${DATASET_PATH} \
     --scene-path ${SCENE_PATH} \

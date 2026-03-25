@@ -7,7 +7,7 @@ DESCRIPTION='pointnn_test'
 GPUS=1
 
 # Dataset paths
-DATASET_PATH='/ssd2/grasp_group/6dto2drefine_realsense'
+DATASET_PATH='/data/grasp_group/6dto2drefine_realsense'
 SCENE_PATH='/ssd1/grasp_group/graspnet'
 FULLPC_PATH='/data/grasp_group/graspnet_fullpc/'
 GTDEPTH_PATH='/data/grasp_group/graspnet_fullpc_singleview_realsense'

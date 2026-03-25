@@ -33,6 +33,8 @@ CHECKPOINT='./logs/231206_031135_graspnet_patch_gt_realsense/epoch_11_acc_0.974_
 # Training Hyperparameters
 # ========================================
 EPOCHS=12
+SCENE_L=0
+SCENE_R=100
 SAVE_FREQ=1
 BATCH_SIZE=4
 CENTER_NUM=256
@@ -75,6 +77,7 @@ USE_FULLPC=true
 cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_distill.py \
   --world-size 1 \
   --rank 0 \
+  --alpha 0.02 \
   --epochs ${EPOCHS} \
   --save-freq ${SAVE_FREQ} \
   --batch-size ${BATCH_SIZE} \
@@ -99,8 +102,8 @@ cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_distill.py \
   --noise ${NOISE} \
   --mode ${MODE} \
   --optim ${OPTIM} \
-  --scene-l 0 \
-  --scene-r 100 \
+  --scene-l ${SCENE_L} \
+  --scene-r ${SCENE_R} \
   --camera ${CAMERA} \
   --dataset-path ${DATASET_PATH} \
   --scene-path ${SCENE_PATH} \

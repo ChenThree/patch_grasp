@@ -10,17 +10,17 @@ export NCCL_SOCKET_IFNAME=lo
 # ========================================
 # Configuration
 # ========================================
-DESCRIPTION='pointpn_realsense'
+DESCRIPTION='coordresnet_realsense'
 CAMERA='realsense'
 GPUS=0
 
 # ========================================
 # Dataset Paths
 # ========================================
-DATASET_PATH='/ssd2/grasp_group/6dto2drefine_realsense'
+DATASET_PATH='/data/grasp_group/6dto2drefine_realsense'
 SCENE_PATH='/ssd1/grasp_group/graspnet'
-FULLPC_PATH='/ssd1/grasp_group/graspnet'
-GTDEPTH_PATH='/ssd2/grasp_group/graspnet_fullpc_singleview_realsense'
+FULLPC_PATH='/data/grasp_group/graspnet_fullpc'
+GTDEPTH_PATH='/data/grasp_group/graspnet_fullpc_singleview_realsense'
 LOCAL_DATA_PATH='/ssd2/grasp_group/local_realsense_adapt_obj_0.02-rand0.1_512x64'
 
 # ========================================
@@ -29,17 +29,19 @@ LOCAL_DATA_PATH='/ssd2/grasp_group/local_realsense_adapt_obj_0.02-rand0.1_512x64
 # HGGD checkpoint for 2D grasp detection
 HGGD_CHECKPOINT='./checkpoints/graspnet_hggd_realsense'
 # Pretrained checkpoint (optional, for resuming or fine-tuning)
-CHECKPOINT=''
+CHECKPOINT='logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_realsense/epoch_9_acc_0.946_cover_0.813'
 
 # ========================================
 # Training Hyperparameters
 # ========================================
 EPOCHS=10
+SCENE_L=0
+SCENE_R=20
 SAVE_FREQ=1
 SCENE_INTERVAL=1
 VIEW_INTERVAL=1
 BATCH_SIZE=2
-CENTER_NUM=256
+CENTER_NUM=128
 STEP_CNT=4
 LR=1e-2
 GROUP_NUM=512
@@ -60,7 +62,7 @@ NOISE=0
 # ========================================
 # Network Configuration
 # ========================================
-MODE='pointpn'
+MODE='coordresnet'
 MODEL_TYPE='small'
 OPTIM='adamw'
 HGGD_MODE='50'
@@ -108,8 +110,8 @@ cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train.py \
   --model-type ${MODEL_TYPE} \
   --optim ${OPTIM} \
   --hggd-mode ${HGGD_MODE} \
-  --scene-l 0 \
-  --scene-r 100 \
+  --scene-l ${SCENE_L} \
+  --scene-r ${SCENE_R} \
   --camera ${CAMERA} \
   --dataset-path ${DATASET_PATH} \
   --scene-path ${SCENE_PATH} \

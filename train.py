@@ -90,43 +90,11 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             gtxyzs = val_data.dataset.helper.to_xyz_maps(
                 gtdepth, vanilla=args.use_vanilla_coord)
             # seg local patches
-            # Build rgbd to match training format [RGB, Z, Z_gt, XY_base]
-            # Training patches format: [rgb(3), z(1), z_gt(1), xy_base(2)] = 7 channels
-            # Use points_x/y (original resolution) to match training data generation
-            base_xy = val_data.dataset.helper.points_x.cuda(), \
-                      val_data.dataset.helper.points_y.cuda()
-            # Upsample rgb to match xyzs resolution (1280x720)
-            # rgb: [B, 3, H, W] -> rgb_upsampled: [B, 3, H, W]
-            rgb_upsampled = F.interpolate(rgb,
-                                          size=xyzs.shape[2:],
-                                          mode='bilinear',
-                                          align_corners=False)
-            # Expand base_xy to match batch size and add channel dimension
-            # base_xy[0/1]: [H, W] -> [B, 1, H, W]
-            B = rgb.shape[0]
-            base_x_expanded = base_xy[0][None, None].expand(B, 1, -1, -1)
-            base_y_expanded = base_xy[1][None, None].expand(B, 1, -1, -1)
             if args.use_fullpc:
                 # Use ground truth depth for Z
-                rgbd = torch.cat(
-                    [
-                        rgb_upsampled,  # [B, 3, H, W] RGB
-                        gtxyzs[:, 2:3],  # [B, 1, H, W] Z_gt
-                        gtxyzs[:, 2:3],  # [B, 1, H, W] Z_gt
-                        base_x_expanded,  # [B, 1, H, W] X_base
-                        base_y_expanded  # [B, 1, H, W] Y_base
-                    ],
-                    1)  # concat along channel dim
+                rgbd = torch.cat([rgb.squeeze(), gtxyzs.squeeze()], 0)
             else:
-                rgbd = torch.cat(
-                    [
-                        rgb_upsampled,  # [B, 3, H, W] RGB
-                        xyzs[:, 2:3],  # [B, 1, H, W] Z
-                        gtxyzs[:, 2:3],  # [B, 1, H, W] Z_gt
-                        base_x_expanded,  # [B, 1, H, W] X_base
-                        base_y_expanded  # [B, 1, H, W] Y_base
-                    ],
-                    1)  # concat along channel dim
+                rgbd = torch.cat([rgb.squeeze(), xyzs.squeeze()], 0)
             # get labels
             gg_ori_labels = get_ori_grasp_label(grasppaths)
             all_grasp_labels = []
@@ -172,7 +140,7 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
 
             # using grid sample to downsample and get patches
             # rgbd is 4D: [B, C, H, W]
-            _, _, w, h = rgbd.shape
+            _, w, h = rgbd.shape
             # construct standard grid
             x = torch.linspace(0,
                                1,
@@ -204,10 +172,8 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             # normalize to [-1, 1]
             grid_idxs = grid_idxs / torch.FloatTensor([(h - 1),
                                                        (w - 1)]).cuda() * 2 - 1
-            # rgbd: [B, 7, H, W], expand to match number of centers
-            # grid_idxs: [N, S, S, 2] where N is number of centers
-            local_patches = F.grid_sample(rgbd.expand(len(centers_t), -1, -1,
-                                                      -1),
+            local_patches = F.grid_sample(rgbd[None].expand(
+                len(centers_t), -1, -1, -1),
                                           grid_idxs,
                                           mode='nearest',
                                           align_corners=False)
@@ -218,11 +184,9 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             # local_patches from grid_sample: [rgb(3), z(1), z_gt(1), xy_base(2)] = 7 channels
             # Format: [0:3 RGB, 3:4 Z, 4:5 Z_gt, 5:7 XY_base]
             local_rgbs = local_patches[..., :3]
-            if args.use_fullpc:
-                local_zs = local_patches[..., 4:5]  # Use Z_gt
-            else:
-                local_zs = local_patches[..., 3:4]  # Use Z
-            local_xys = local_patches[..., 5:7]  # XY_base
+            local_xyz = local_patches[..., 3:]
+            local_zs = local_xyz[..., 2:3]
+            local_xys = local_xyz[..., :2]
             if not args.use_vanilla_coord:
                 local_xys = local_xys * local_zs
             local_patches = torch.cat([local_rgbs, local_xys, local_zs], -1)
