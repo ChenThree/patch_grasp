@@ -36,12 +36,12 @@ CHECKPOINT='logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_rea
 # ========================================
 EPOCHS=10
 SCENE_L=0
-SCENE_R=20
+SCENE_R=100
 SAVE_FREQ=1
 SCENE_INTERVAL=1
 VIEW_INTERVAL=1
 BATCH_SIZE=2
-CENTER_NUM=128
+CENTER_NUM=256
 STEP_CNT=4
 LR=1e-2
 GROUP_NUM=512

@@ -178,7 +178,7 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                                           mode='nearest',
                                           align_corners=False)
             # local_patches: [N, 7, S, S] -> [N, S, S, 7]
-            local_patches = local_patches.permute(0, 2, 3, 1).contiguous()
+            local_patches = local_patches.permute(0, 3, 2, 1).contiguous()
 
             # Reconstruct patches to match training source
             local_rgbs = local_patches[..., :3]
