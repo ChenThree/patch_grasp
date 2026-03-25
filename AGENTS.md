@@ -63,13 +63,15 @@ The project is built on top of the GraspNet-1Billion dataset and supports both R
 │   ├── demo.py                      # Standard demo
 │   ├── demo_heuristic_search.py     # Heuristic search demo
 │   └── execute_grasp.py             # Real robot execution
-├── Utility Scripts
+├── Preprocess Scripts
 │   ├── util.py                      # General utilities
-│   ├── heuristic_search.py          # Heuristic search algorithms
 │   ├── save_fullpc.py               # Full point cloud processing
 │   ├── save_local_data_with_patch.py # Local patch data generation
-│   ├── dynamic_generate.py          # Dynamic data generation
+│   ├── generate_target.py           # Target/label generation
 │   └── convert_grasps.py            # Grasp format conversion
+├── Utility Scripts
+│   ├── heuristic_search.py          # Heuristic search algorithms
+│   └── dynamic_generate.py          # Dynamic data generation
 └── Shell Scripts
     ├── train_local.sh      # Training launcher
     ├── test_*.sh           # Testing launchers
@@ -237,6 +239,7 @@ The project uses GraspNet-1Billion dataset with the following structure:
 ### Required Data Paths
 
 Configure these paths in shell scripts:
+
 - `--dataset-path`: 6D to 2D refined labels
 - `--scene-path`: Original GraspNet scenes
 - `--fullpc-path`: Full point clouds
@@ -246,12 +249,14 @@ Configure these paths in shell scripts:
 ## Model Architectures
 
 ### AnchorNet (2D Network)
+
 - Backbone: ResNet variants (18, 34, 50)
 - Input: RGB-D images (4 channels)
 - Output: Grasp center heatmap, classification mask, regression offsets
 - Key Classes: `AnchorGraspNet`, `Backbone`, `convolution`, `trconvolution`
 
 ### LocalGraspNet (3D Network)
+
 - Backbone: PointMLP, PointNet++, or MinkowskiFCNN
 - Input: Local point cloud patches
 - Output: Grasp pose (rotation, width, depth)
@@ -261,32 +266,34 @@ Configure these paths in shell scripts:
 
 The project does not use traditional unit tests. Instead, it relies on:
 
-1. **Evaluation on GraspNet Dataset**: 
+1. **Evaluation on GraspNet Dataset**:
+
    - Scene split: Training (0-100), Validation (100-130/160), Testing (130-190)
    - Metrics: AP (Average Precision), Grasp Coverage, Collision Rate
 
 2. **Validation During Training**:
+
    - Validation scenes are evaluated at each epoch
    - Metrics: Accuracy, Coverage, Multi-classification loss
 
-3. **Demo Scripts**: 
+3. **Demo Scripts**:
    - Visual validation on sample images
    - Real robot testing via `execute_grasp.py`
 
 ## Key File References
 
-| File | Purpose |
-|------|---------|
-| `dataset/config.py` | Camera intrinsics and configuration |
-| `dataset/grasp.py` | Grasp data structures (GraspGroup, RectGraspGroup) |
-| `dataset/evaluation.py` | Evaluation metrics and post-processing |
-| `models/losses.py` | Loss functions for training |
-| `train_utils.py` | Common training utilities and argument parsing |
-| `util.py` | 6D/2D conversion utilities |
+| File                    | Purpose                                            |
+| ----------------------- | -------------------------------------------------- |
+| `dataset/config.py`     | Camera intrinsics and configuration                |
+| `dataset/grasp.py`      | Grasp data structures (GraspGroup, RectGraspGroup) |
+| `dataset/evaluation.py` | Evaluation metrics and post-processing             |
+| `models/losses.py`      | Loss functions for training                        |
+| `train_utils.py`        | Common training utilities and argument parsing     |
+| `util.py`               | 6D/2D conversion utilities                         |
 
 ## Development Workflow
 
-1. **Data Preparation**: Run `save_local_data_with_patch.py` to generate local patch data
+1. **Data Preparation**: Run `preprocess/save_local_data_with_patch.py` to generate local patch data
 2. **Training**: Use `train_local.sh` with appropriate hyperparameters
 3. **Evaluation**: Run test scripts to evaluate on validation/test scenes
 4. **Demo**: Test on sample images using `demo.sh`

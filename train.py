@@ -180,9 +180,7 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             # local_patches: [N, 7, S, S] -> [N, S, S, 7]
             local_patches = local_patches.permute(0, 2, 3, 1).contiguous()
 
-            # Reconstruct patches to match training format [rgb, xy, z]
-            # local_patches from grid_sample: [rgb(3), z(1), z_gt(1), xy_base(2)] = 7 channels
-            # Format: [0:3 RGB, 3:4 Z, 4:5 Z_gt, 5:7 XY_base]
+            # Reconstruct patches to match training source
             local_rgbs = local_patches[..., :3]
             local_xyz = local_patches[..., 3:]
             local_zs = local_xyz[..., 2:3]
