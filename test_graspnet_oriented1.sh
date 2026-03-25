@@ -1,0 +1,34 @@
+CUDA_VISIBLE_DEVICES=0 python test_graspnet_oriented.py \
+--alpha 0.02 \
+--center-num 64 \
+--anchor-num 7 \
+--anchor-w 60 \
+--local-k 10 \
+--adaptive-patch \
+--norm-space \
+--patch-size 64 \
+--patch-only \
+--scene-l 130 \
+--scene-r 160 \
+--embed-dim 256 \
+--mode coordresnet \
+--model-type small \
+--use-info \
+--anchor-k 6 \
+--anchor-z 20 \
+--all-points-num 25600 \
+--group-num 512 \
+--input-h 360 \
+--input-w 640 \
+--local-grasp-num 500 \
+--grasp-count 5000 \
+--local-thres 0.01 \
+--num-workers 8 \
+--dataset-path '/data/grasp_group/6dto2drefine_kinect' \
+--scene-path '/ssd1/grasp_group/graspnet' \
+--fullpc-path '/data/grasp_group/graspnet_fullpc' \
+--gtdepth-path '/data/grasp_group/graspnet_fullpc_singleview_kinect' \
+--local-data-path '/ssd1/grasp_group/local_data_randomwd_gth_kinect' \
+--checkpoint-path 'logs/240125_222725_graspnet_adapt_norm_coordresnet_logw_randsize_kinect/epoch_9_acc_0.797_cover_0.737' \
+--dump-dir 'pred/test_patch1' \
+--description 'graspnet_rgbxyz_adapt_norm_coordresnet_logw_randsize_kinect_top10_targetsimilar'

@@ -1,28 +1,40 @@
 #!/bin/bash
 # Training script for PointPN based grasp network with point cloud input
+# Usage: bash train_pc.sh
 
+# NCCL environment variables (optional, for avoiding conflicts)
+export NCCL_P2P_DISABLE=0
+export NCCL_IB_DISABLE=1
+export NCCL_SOCKET_IFNAME=lo
+
+# ========================================
+# Configuration
+# ========================================
 DESCRIPTION='pointpn_realsense'
-
-# Default configuration
+CAMERA='realsense'
 GPUS=7
 WORLD_SIZE=2
 RANK=0
 
-# Dataset paths
+# ========================================
+# Dataset Paths
+# ========================================
 DATASET_PATH='/ssd2/grasp_group/6dto2drefine_realsense'
 SCENE_PATH='/ssd1/grasp_group/graspnet'
-FULLPC_PATH='/ssd1/grasp_group/graspnet_fullpc'
+FULLPC_PATH='/ssd1/grasp_group/graspnet'
 GTDEPTH_PATH='/ssd2/grasp_group/graspnet_fullpc_singleview_realsense'
 LOCAL_DATA_PATH='/ssd2/grasp_group/local_realsense_adapt_obj_0.02-rand0.1_512x64'
 
-# Model checkpoint ('checkpoint' for getting pre-trained anchors)
-HGGD_CHECKPOINT='logs/checkpoint/graspnet_hggd_realsense'
-CHECKPOINT='logs/240120_020357_graspnet_adapt_norm_coordresnet_logw_randsize_realsense/epoch_9_acc_0.946_cover_0.813'
+# ========================================
+# Model Checkpoint
+# ========================================
+HGGD_CHECKPOINT='./checkpoints/graspnet_hggd_realsense'
+CHECKPOINT=''
 
-# Training hyperparameters
+# ========================================
+# Training Hyperparameters
+# ========================================
 EPOCHS=10
-SCENE_L=0
-SCENE_R=100
 SAVE_FREQ=1
 SCENE_INTERVAL=1
 VIEW_INTERVAL=1
@@ -45,13 +57,17 @@ INPUT_H=360
 NUM_WORKERS=4
 NOISE=0
 
-# Network configuration
+# ========================================
+# Network Configuration
+# ========================================
 MODE='pointpn'
 MODEL_TYPE='small'
 OPTIM='adamw'
 HGGD_MODE='50'
 
-# Training modes
+# ========================================
+# Training Modes (true/false)
+# ========================================
 PATCH_ONLY=false
 USE_PATCHPC=true
 ADAPTIVE_PATCH=true
@@ -59,9 +75,13 @@ NORM_SPACE=true
 USE_INFO=true
 ANCHOR_SHIFT=true
 
+# ========================================
+# Build Command
+# ========================================
 cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train.py \
   --world-size ${WORLD_SIZE} \
   --rank ${RANK} \
+  --alpha 0.02 \
   --epochs ${EPOCHS} \
   --save-freq ${SAVE_FREQ} \
   --scene-interval ${SCENE_INTERVAL} \
@@ -88,19 +108,23 @@ cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train.py \
   --model-type ${MODEL_TYPE} \
   --optim ${OPTIM} \
   --hggd-mode ${HGGD_MODE} \
-  --alpha 0.02 \
-  --scene-l ${SCENE_L} \
-  --scene-r ${SCENE_R} \
-  --camera 'realsense' \
+  --scene-l 0 \
+  --scene-r 100 \
+  --camera ${CAMERA} \
   --dataset-path ${DATASET_PATH} \
   --scene-path ${SCENE_PATH} \
   --fullpc-path ${FULLPC_PATH} \
-  --local-data-path ${LOCAL_DATA_PATH} \
   --gtdepth-path ${GTDEPTH_PATH} \
-  --hggd-checkpoint ${HGGD_CHECKPOINT} \
-  --checkpoint ${CHECKPOINT} \
-  --description ${DESCRIPTION}"
+  --local-data-path ${LOCAL_DATA_PATH} \
+  --description ${DESCRIPTION} \
+  --hggd-checkpoint ${HGGD_CHECKPOINT}"
 
+# Add optional checkpoint if specified
+if [ -n "$CHECKPOINT" ]; then
+  cmd="${cmd} --checkpoint ${CHECKPOINT}"
+fi
+
+# Add boolean flags
 if [ "$PATCH_ONLY" = true ]; then
   cmd="${cmd} --patch-only"
 fi
@@ -127,6 +151,21 @@ fi
 
 cmd="${cmd} --shell-script \"$0\""
 
+echo "========================================="
+echo "Training Configuration"
+echo "========================================="
+echo "Description: ${DESCRIPTION}"
+echo "Mode: ${MODE}"
+echo "Camera: ${CAMERA}"
+echo "GPUs: ${GPUS}"
+echo "World Size: ${WORLD_SIZE}"
+echo "Rank: ${RANK}"
+echo "Epochs: ${EPOCHS}"
+echo "Batch Size: ${BATCH_SIZE}"
+echo "Learning Rate: ${LR}"
+echo "========================================="
+echo ""
 echo "Running command:"
 echo ${cmd}
+echo ""
 eval ${cmd}

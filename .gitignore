@@ -1,10 +1,14 @@
-REGNet*/
+checkpoints/
+weights/
 heatmap.png
 temp_result.npy
 logs/
 pred*/
 .history/
 .vscode/
+*.png
+*.jpg
+*.jpeg
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
