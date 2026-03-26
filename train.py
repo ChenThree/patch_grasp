@@ -177,17 +177,7 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                                           grid_idxs,
                                           mode='nearest',
                                           align_corners=False)
-            # local_patches: [N, 7, S, S] -> [N, S, S, 7]
             local_patches = local_patches.permute(0, 3, 2, 1).contiguous()
-
-            # Reconstruct patches to match training source
-            local_rgbs = local_patches[..., :3]
-            local_xyz = local_patches[..., 3:]
-            local_zs = local_xyz[..., 2:3]
-            local_xys = local_xyz[..., :2]
-            if not args.use_vanilla_coord:
-                local_xys = local_xys * local_zs
-            local_patches = torch.cat([local_rgbs, local_xys, local_zs], -1)
 
             # norm space
             if args.norm_space:
