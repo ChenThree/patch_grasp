@@ -310,3 +310,97 @@ class PointCloudHelper:
             cur_ys *= cur_zs
         xyzs = torch.stack([cur_xs, cur_ys, cur_zs], axis=1)
         return xyzs
+
+
+def extract_local_patches(rgbd,
+                          centers,
+                          patch_size,
+                          input_w,
+                          input_h,
+                          adaptive_patch=False,
+                          anchor_w=0.1,
+                          camera='realsense',
+                          centers_depth=None,
+                          return_type='torch'):
+    """Extract local patches from rgbd image using grid_sample.
+
+    This function extracts local patches centered at given 2D locations
+    from an RGB-D image using differentiable grid sampling.
+
+    Args:
+        rgbd: [C, H, W] or [B, C, H, W] tensor, RGB-D image (RGB + XYZ channels)
+        centers: [N, 2] numpy array or tensor, center points (x, y) in image coords
+        patch_size: int, output patch size (S)
+        input_w, input_h: int, original input image dimensions
+        adaptive_patch: bool, use adaptive radius based on depth
+        anchor_w: float, grasp width in meters for adaptive radius calculation
+        camera: str, camera type ('realsense' or 'kinect') for intrinsics
+        centers_depth: [N], depth values at center points (required if adaptive_patch=True)
+        return_type: str, 'torch' or 'numpy'
+
+    Returns:
+        local_patches: [N, patch_size, patch_size, C] tensor or numpy array
+    """
+    device = rgbd.device if torch.is_tensor(rgbd) else 'cuda'
+
+    # Handle input shape - match original implementation naming
+    # Original: _, w, h = rgbd.shape where w=H, h=W (confusing naming)
+    if rgbd.dim() == 3:
+        rgbd = rgbd.unsqueeze(0)
+    _, C, H, W = rgbd.shape
+    # Match original variable naming: w=H (height), h=W (width)
+    w, h = H, W
+
+    # Convert centers to tensor
+    if not torch.is_tensor(centers):
+        centers = torch.from_numpy(centers).float().to(device)
+    else:
+        centers = centers.to(device)
+
+    # Create standard grid
+    x = torch.linspace(0, 1, patch_size, device=device, dtype=torch.float32)
+    grid_x, grid_y = torch.meshgrid(x, x)
+    grid_idxs = torch.stack([grid_x, grid_y], -1) - 0.5  # centering
+
+    # Calculate ratio - match original: ratio = w / input_w
+    ratio = w / input_w
+    centers_t = ratio * centers
+
+    # Expand grid
+    grid_idxs = grid_idxs[None].expand(len(centers_t), -1, -1, -1)
+
+    # Apply adaptive or fixed scaling
+    if adaptive_patch:
+        intrinsics = get_camera_intrinsic(camera)
+        fx = intrinsics[0, 0]
+        radius = torch.full((len(centers_t), ), anchor_w, device=device)
+        if centers_depth is not None:
+            if not torch.is_tensor(centers_depth):
+                centers_depth = torch.from_numpy(centers_depth).float().to(
+                    device)
+            else:
+                centers_depth = centers_depth.to(device)
+            radius = radius * 2 * fx / centers_depth
+        grid_idxs = grid_idxs * radius[:, None, None, None]
+    else:
+        grid_idxs = grid_idxs * patch_size * ratio
+
+    # Move to corresponding centers
+    grid_idxs = grid_idxs + torch.flip(centers_t[:, None, None], [-1])
+
+    # Normalize to [-1, 1] - match original: (h-1, w-1)
+    grid_idxs = grid_idxs / torch.FloatTensor([h - 1, w - 1]).to(device) * 2 - 1
+
+    # Sample
+    local_patches = F.grid_sample(rgbd.expand(len(centers_t), -1, -1, -1),
+                                  grid_idxs,
+                                  mode='nearest',
+                                  align_corners=False)
+
+    # Permute: [N, C, S, S] -> [N, S, S, C]
+    local_patches = local_patches.permute(0, 2, 3, 1).contiguous()
+
+    if return_type == 'numpy':
+        local_patches = local_patches.cpu().numpy()
+
+    return local_patches
