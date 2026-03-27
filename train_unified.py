@@ -1,7 +1,7 @@
-"""Training script for UnifiedPatchMultiGraspNet with DETR head.
+"""Training script for UnifiedPatchMultiGraspNet.
 
-This script integrates DETR-style grasp prediction with the existing training pipeline. It follows the same structure
-as train.py for consistency.
+Supports both DETR-style and Anchor-based (MLP) grasp prediction heads. This script integrates the unified architecture
+with the existing training pipeline.
 """
 
 import itertools
@@ -20,6 +20,7 @@ from tqdm import tqdm
 from dataset.config import camera as default_camera
 from dataset.graspnet_dataset import GraspnetPointDataset, PartGraspDataset
 from dataset.pc_dataset_tools import process_local_data
+from dataset.utils import shift_anchors
 from models.anchornet import AnchorGraspNet
 from models.unified_graspnet import UnifiedPatchMultiGraspNet
 from models.utils import BNMomentumScheduler
@@ -196,8 +197,10 @@ def validate_detr(epoch, anchornet, localnet, val_data, args):
     return results
 
 
-def train_detr(epoch, localnet, train_data, optimizer, args):
-    """Train one epoch with DETR loss (similar structure to train.py train)."""
+def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
+                  args):
+    """Train one epoch with DETR or MLP loss (similar structure to train.py
+    train)."""
     localnet.train()
 
     results = {
@@ -214,8 +217,14 @@ def train_detr(epoch, localnet, train_data, optimizer, args):
 
     optimizer.zero_grad()
 
-    # Initialize loss function
+    # Initialize loss function (only for DETR head)
     criterion = DETRGraspLoss()
+
+    # For anchor shift (only used with MLP head)
+    cur_labels = torch.zeros((0, 9), dtype=torch.float32, device='cuda')
+    use_detr = getattr(
+        localnet.module if hasattr(localnet, 'module') else localnet,
+        'use_detr_head', False)
 
     for idxs, _, _, _, data_list, camera_list in tqdm(train_data,
                                                       desc='train',
@@ -306,6 +315,23 @@ def train_detr(epoch, localnet, train_data, optimizer, args):
             nn.utils.clip_grad_norm_(localnet.parameters(), max_norm=5.0)
             optimizer.step()
             optimizer.zero_grad()
+
+        # Collect labels for anchor shift (only for MLP head)
+        if not use_detr and epoch < shift_epoch:
+            cur_labels = torch.cat([cur_labels, total_labels], 0)
+            if len(cur_labels) > 1e7:
+                shift_start = time()
+                old_gammas = anchors['gamma'].clone()
+                old_betas = anchors['beta'].clone()
+                anchors = shift_anchors(cur_labels.cpu(), anchors)
+                error = (old_gammas - anchors['gamma']).abs().sum()
+                error += (old_betas - anchors['beta']).abs().sum()
+                if is_main_process():
+                    logging.info(f'shift error == {error:.5f}')
+                    logging.info(f'shift time == {time() - shift_start:.3f}')
+                cur_labels = torch.zeros((0, 9),
+                                         dtype=torch.float32,
+                                         device='cuda')
 
         # Accumulate losses
         for key in results:
@@ -430,7 +456,7 @@ def run():
                                          anchor_w=args.anchor_w,
                                          geometry_encoder='pointmlp',
                                          fusion_type=args.fusion_type,
-                                         use_detr_head=True,
+                                         use_detr_head=args.use_detr,
                                          detr_num_queries=args.detr_num_queries,
                                          detr_group_size=args.detr_group_size)
 
@@ -546,7 +572,8 @@ def run():
             logging.info(f'{"="*50}')
 
         # Train
-        train_results = train_detr(epoch, localnet, train_data, optimizer, args)
+        train_results = train_unified(epoch, localnet, train_data, optimizer,
+                                      anchors, shift_epoch, args)
 
         if is_main_process():
             logging.info(f'Train Loss: {train_results["total_loss"]:.4f}')
@@ -570,6 +597,9 @@ def run():
                     'optimizer': optimizer.state_dict(),
                     'args': args,
                 }
+                if args.anchor_shift:
+                    checkpoint['gamma'] = anchors['gamma']
+                    checkpoint['beta'] = anchors['beta']
                 torch.save(checkpoint, f'{save_folder}/best_model.pth')
                 logging.info(f'Saved best model (loss: {best_loss:.4f})')
 
@@ -581,6 +611,9 @@ def run():
                     'optimizer': optimizer.state_dict(),
                     'args': args,
                 }
+                if args.anchor_shift:
+                    checkpoint['gamma'] = anchors['gamma']
+                    checkpoint['beta'] = anchors['beta']
                 torch.save(checkpoint, f'{save_folder}/epoch_{epoch}_model.pth')
 
         # Step scheduler

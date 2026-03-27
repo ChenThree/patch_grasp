@@ -214,7 +214,7 @@ python train_nn.py --mode pointnn ...
 ### 命令行方式
 
 ```bash
-python train_detr.py \
+python train_unified.py \
     --fusion-type hyper_gmlp \
     --detr-num-queries 32 \
     --detr-group-size 4 \
@@ -345,7 +345,7 @@ bash train_pc_torchrun.sh 4
 #!/bin/bash
 # 单卡 DETR 训练
 
-python train_detr.py \
+python train_unified.py \
     --fusion-type hyper_gmlp \
     --detr-num-queries 32 \
     --detr-group-size 4 \

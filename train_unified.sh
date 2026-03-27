@@ -89,7 +89,7 @@ ANCHOR_SHIFT=false
 # ========================================
 # Build Command
 # ========================================
-cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_detr.py \
+cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_unified.py \
   --world-size 1 \
   --rank 0 \
   --alpha 0.02 \
