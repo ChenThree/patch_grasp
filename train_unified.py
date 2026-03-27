@@ -917,8 +917,20 @@ def run():
         # Train
         train_results = train_unified(epoch, localnet, train_data, optimizer,
                                       anchors, shift_epoch, args)
+        scheduler.step()
+        bnm_scheduler.step()
 
+        # Log training losses to tensorboard (same as train.py)
         if is_main_process():
+            tb.add_scalar('train_loss/loss', train_results['total_loss'], epoch)
+            tb.add_scalar('train_loss/angle_loss', train_results['angle_loss'],
+                          epoch)
+            tb.add_scalar('train_loss/width_loss', train_results['width_loss'],
+                          epoch)
+            tb.add_scalar('train_loss/offset_loss',
+                          train_results['offset_loss'], epoch)
+            tb.add_scalar('train_loss/conf_loss', train_results['conf_loss'],
+                          epoch)
             logging.info(f'Train Loss: {train_results["total_loss"]:.4f}')
             logging.info(f'  Angle Loss: {train_results["angle_loss"]:.4f}')
             logging.info(f'  Width Loss: {train_results["width_loss"]:.4f}')
@@ -926,55 +938,57 @@ def run():
             logging.info(f'  Conf Loss: {train_results["conf_loss"]:.4f}')
 
         # Validate
+        logging.info('Validating...')
         val_results = validate_unified(epoch, anchornet, localnet, val_data,
                                        anchors, args)
+
+        # Log validation results and save checkpoint (same as train.py)
         if is_main_process():
-            # Log validation results (same format as train.py)
-            logging.info(f'Val Loss: {val_results["loss"]:.4f}')
+            # Log validation losses to tensorboard
+            tb.add_scalar('val_loss/loss', val_results['loss'], epoch)
             # Coverage
             if val_results['label_cnt'] > 0:
                 coverage = val_results['cover_cnt'] / val_results['label_cnt']
+                tb.add_scalar('coverage', coverage, epoch)
                 logging.info(
                     f'Val Coverage: {coverage:.2f} ({val_results["cover_cnt"]:.0f}/{val_results["label_cnt"]:.0f})'
                 )
             # Multi-scale accuracy metrics (same format as train.py)
             log_match_result(val_results, dis_criterion, rot_criterion)
 
-        # Save checkpoint (same logic as train.py)
-        if is_main_process():
-            if train_results['total_loss'] < best_loss:
-                best_loss = train_results['total_loss']
-                checkpoint = {
-                    'epoch': epoch,
-                    'local': localnet.state_dict(),
-                    'optimizer': optimizer.state_dict(),
-                    'args': args,
-                }
-                if args.anchor_shift:
-                    checkpoint['gamma'] = anchors['gamma']
-                    checkpoint['beta'] = anchors['beta']
-                torch.save(checkpoint, f'{save_folder}/best_model.pth')
-                logging.info(f'Saved best model (loss: {best_loss:.4f})')
-
-            # Save periodic checkpoint
-            if (epoch + 1) % args.save_freq == 0:
-                checkpoint = {
-                    'epoch': epoch,
-                    'local': localnet.state_dict(),
-                    'optimizer': optimizer.state_dict(),
-                    'args': args,
-                }
-                if args.anchor_shift:
-                    checkpoint['gamma'] = anchors['gamma']
-                    checkpoint['beta'] = anchors['beta']
-                torch.save(checkpoint, f'{save_folder}/epoch_{epoch}_model.pth')
-
-        # Step scheduler
-        scheduler.step()
-        bnm_scheduler.step()
+            # Save checkpoint (same format as train.py)
+            t_grasp, f_grasp = val_results['grasp_0.2']
+            acc = t_grasp / (t_grasp + f_grasp) if (t_grasp +
+                                                    f_grasp) > 0 else 0
+            tb.add_scalar('score', acc, epoch)
+            cover_cnt = val_results['cover_cnt']
+            label_cnt = val_results['label_cnt']
+            cover_rate = cover_cnt / label_cnt if label_cnt > 0 else 0
+            torch.save(
+                {
+                    'anchor':
+                    anchornet.module.state_dict() if hasattr(
+                        anchornet, 'module') else anchornet.state_dict(),
+                    'local':
+                    localnet.module.state_dict()
+                    if hasattr(localnet, 'module') else localnet.state_dict(),
+                    'optimizer':
+                    optimizer.state_dict(),
+                    'gamma':
+                    anchors['gamma'],
+                    'beta':
+                    anchors['beta']
+                },
+                os.path.join(
+                    save_folder,
+                    f'epoch_{epoch}_acc_{acc:.3f}_cover_{cover_rate:.3f}.pth'))
 
     if is_main_process():
         logging.info('Training completed!')
+
+    # multi gpu
+    if args.world_size > 1:
+        torch.distributed.destroy_process_group()
 
 
 if __name__ == '__main__':
