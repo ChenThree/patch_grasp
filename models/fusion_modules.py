@@ -1,4 +1,4 @@
-"""Fusion Modules for UnifiedPatchMultiGraspNet.
+"""Fusion Modules for PatchMultiGraspNet.
 
 Supports multiple multimodal fusion strategies:
 - HypergMLP: Efficient fusion using gMLP + HyperNetwork

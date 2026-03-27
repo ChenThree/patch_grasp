@@ -1,6 +1,6 @@
 # PatchGrasp
 
-Robotic grasp detection with unified training infrastructure supporting DETR and Anchor-based architectures.
+Robotic grasp detection with training infrastructure supporting DETR and Anchor-based architectures.
 
 **📖 Full Documentation:** See [USAGE.md](USAGE.md) for detailed training instructions.
 
@@ -148,16 +148,9 @@ models/
 ├── pointpn.py                    # Point-PN implementation
 ├── localgraspnet.py              # PointMultiGraspNet (supports pointmlp/pointpn/pointnn)
 ├── localgraspnet_nn.py           # PointNNMultiGraspNet with prototype soft regression
-├── unified_graspnet.py           # Unified architecture with DETR support
+├── graspnet.py                   # Architecture with DETR support
 ├── detr_head.py                  # DETR grasp prediction head
 └── fusion_modules.py             # Multi-modal fusion (Hyper-gMLP, Perceiver, Gated)
-
-tainers/                           # Unified training infrastructure
-├── __init__.py
-├── base_trainer.py               # Abstract base class with DDP support
-├── anchor_trainer.py             # Anchor-based training
-├── detr_trainer.py               # DETR-style training
-└── unified_trainer.py            # Auto-detection trainer
 
 Training:
 ├── train.py                      # Universal training script

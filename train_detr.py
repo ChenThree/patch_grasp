@@ -1,4 +1,4 @@
-"""Training script for UnifiedPatchMultiGraspNet with DETR head.
+"""Training script for PatchMultiGraspNet with DETR head.
 
 This script integrates DETR-style grasp prediction with the existing training pipeline. It follows the same structure
 as train.py for consistency.
@@ -21,7 +21,7 @@ from dataset.config import camera as default_camera
 from dataset.graspnet_dataset import GraspnetPointDataset, PartGraspDataset
 from dataset.pc_dataset_tools import process_local_data
 from models.anchornet import AnchorGraspNet
-from models.unified_graspnet import UnifiedPatchMultiGraspNet
+from models.graspnet import PatchMultiGraspNet
 from models.utils import BNMomentumScheduler
 from models.detr_head import DETRGraspLoss
 from train_utils import (get_optimizer, is_main_process, parse_args,
@@ -365,7 +365,7 @@ def run():
         tb, save_folder = prepare_logger(args)
 
     if is_main_process():
-        logging.info('Training UnifiedPatchMultiGraspNet with DETR head')
+        logging.info('Training PatchMultiGraspNet with DETR head')
         logging.info(f'Feature dim: {args.embed_dim}')
         logging.info(f'Fusion type: {args.fusion_type}')
         logging.info(f'Anchor width: {args.anchor_w:.1f}')
@@ -424,15 +424,15 @@ def run():
                                feature_dim=128)
 
     # Create localnet with DETR head
-    localnet = UnifiedPatchMultiGraspNet(k_cls=args.anchor_num**2,
-                                         theta_k_cls=args.theta_k_cls,
-                                         feat_dim=args.embed_dim,
-                                         anchor_w=args.anchor_w,
-                                         geometry_encoder='pointmlp',
-                                         fusion_type=args.fusion_type,
-                                         use_detr_head=True,
-                                         detr_num_queries=args.detr_num_queries,
-                                         detr_group_size=args.detr_group_size)
+    localnet = PatchMultiGraspNet(k_cls=args.anchor_num**2,
+                                  theta_k_cls=args.theta_k_cls,
+                                  feat_dim=args.embed_dim,
+                                  anchor_w=args.anchor_w,
+                                  geometry_encoder='pointmlp',
+                                  fusion_type=args.fusion_type,
+                                  use_detr_head=True,
+                                  detr_num_queries=args.detr_num_queries,
+                                  detr_group_size=args.detr_group_size)
 
     # Profile model
     if is_main_process():
