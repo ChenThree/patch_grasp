@@ -378,6 +378,10 @@ def parse_args():
     parser.add_argument('--use-detr',
                         action='store_true',
                         help='Use DETR-style grasp prediction head')
+    parser.add_argument(
+        '--timing',
+        action='store_true',
+        help='Enable detailed timing statistics for training steps')
     parser.add_argument('--fusion-type',
                         type=str,
                         default='hyper_gmlp',

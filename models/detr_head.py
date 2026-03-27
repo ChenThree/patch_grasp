@@ -281,8 +281,9 @@ class DETRGraspLoss(nn.Module):
 
         # Vectorized cost matrix computation (K, N)
         # pred: (N, C), tgt: (K, C)
-        pred_angles = pred['angles'].squeeze(-1)  # (N,)
-        tgt_angles = tgt['angles']  # (K,)
+        # Ensure 1D tensors by squeezing all extra dimensions
+        pred_angles = pred['angles'].view(-1)  # (N,)
+        tgt_angles = tgt['angles'].view(-1)  # (K,)
 
         # Angle cost: |pred - tgt| with circular handling
         # (K, 1) - (1, N) -> (K, N)
@@ -291,14 +292,14 @@ class DETRGraspLoss(nn.Module):
         angle_diff = torch.min(angle_diff, 2 * math.pi - angle_diff)
 
         # Width cost
-        pred_widths = pred['widths'].squeeze(-1)  # (N,)
-        tgt_widths = tgt['widths']  # (K,)
+        pred_widths = pred['widths'].view(-1)  # (N,)
+        tgt_widths = tgt['widths'].view(-1)  # (K,)
         width_diff = torch.abs(
             tgt_widths.unsqueeze(1) - pred_widths.unsqueeze(0))
 
-        # Offset cost
-        pred_offsets = pred['offsets']  # (N, 3)
-        tgt_offsets = tgt['offsets']  # (K, 3)
+        # Offset cost - ensure 2D tensors (N, 3) and (K, 3)
+        pred_offsets = pred['offsets'].view(-1, 3)  # (N, 3)
+        tgt_offsets = tgt['offsets'].view(-1, 3)  # (K, 3)
         # (K, 1, 3) - (1, N, 3) -> (K, N, 3) -> norm -> (K, N)
         offset_diff = torch.norm(tgt_offsets.unsqueeze(1) -
                                  pred_offsets.unsqueeze(0),

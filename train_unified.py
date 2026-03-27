@@ -499,13 +499,14 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
     batch_idx = -1
     start = time()
 
-    # Timing statistics
-    time_data = 0
-    time_preprocess = 0
-    time_forward = 0
-    time_loss = 0
-    time_backward = 0
-    time_anchor_shift = 0
+    # Timing statistics (only if --timing is enabled)
+    if args.timing:
+        time_data = 0
+        time_preprocess = 0
+        time_forward = 0
+        time_loss = 0
+        time_backward = 0
+        time_anchor_shift = 0
 
     optimizer.zero_grad()
 
@@ -524,7 +525,8 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
         batch_idx += 1
 
         # Process local data (same as train.py)
-        t0 = time()
+        if args.timing:
+            t0 = time()
         local_centers, local_patches, local_partialpcs, local_gtpcs, gg_labels, total_labels = process_local_data(
             data_list,
             args.group_num,
@@ -532,10 +534,12 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
             mode='fps',
             aug_theta=args.aug_theta,
             aug_scale=args.aug_scale)
-        time_data += time() - t0
+        if args.timing:
+            time_data += time() - t0
 
         # Prepare patches
-        t0 = time()
+        if args.timing:
+            t0 = time()
         local_rgbs = local_patches[..., :3]
         local_xys = local_patches[..., 5:]
         if args.use_fullpc:
@@ -583,12 +587,15 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
             elif input_pcs.shape[-1] < 6:
                 repeat_factor = 6 // input_pcs.shape[-1] + 1
                 input_pcs = input_pcs.repeat(1, 1, repeat_factor)[:, :, :6]
-        time_preprocess += time() - t0
+        if args.timing:
+            time_preprocess += time() - t0
 
         # Forward pass
-        t0 = time()
+        if args.timing:
+            t0 = time()
         predictions = localnet(local_patches, input_pcs)
-        time_forward += time() - t0
+        if args.timing:
+            time_forward += time() - t0
 
         # Filter predictions to only include DETR output keys
         t0 = time()
@@ -605,10 +612,12 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
         # Compute loss
         loss_dict = criterion(pred_dict, detr_targets)
         loss = loss_dict['total_loss']
-        time_loss += time() - t0
+        if args.timing:
+            time_loss += time() - t0
 
         # Backward
-        t0 = time()
+        if args.timing:
+            t0 = time()
         loss.backward()
 
         # Gradient clipping (important for DETR/Transformer)
@@ -616,7 +625,8 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
             nn.utils.clip_grad_norm_(localnet.parameters(), max_norm=5.0)
             optimizer.step()
             optimizer.zero_grad()
-        time_backward += time() - t0
+        if args.timing:
+            time_backward += time() - t0
 
         # Collect labels for anchor shift (only for MLP head)
         if not use_detr and epoch < shift_epoch:
@@ -630,7 +640,8 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
                 error += (old_betas - anchors['beta']).abs().sum()
                 if is_main_process():
                     logging.info(f'shift error == {error:.5f}')
-            time_anchor_shift += time() - t0
+            if args.timing:
+                time_anchor_shift += time() - t0
 
         # Accumulate losses
         for key in results:
@@ -672,7 +683,7 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
             sum_losses = {k: 0 for k in sum_losses.keys()}
 
             # Log timing breakdown
-            if is_main_process():
+            if args.timing and is_main_process():
                 total_time = time_data + time_preprocess + time_forward + time_loss + time_backward + time_anchor_shift
                 if total_time > 0:
                     logging.info(
