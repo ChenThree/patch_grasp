@@ -10,7 +10,7 @@ export NCCL_SOCKET_IFNAME=lo
 # ========================================
 # Configuration
 # ========================================
-DESCRIPTION='detr_coordresnet_realsense'
+DESCRIPTION='detr_realsense'
 CAMERA='realsense'
 GPUS=0
 
@@ -34,15 +34,15 @@ CHECKPOINT=''
 # ========================================
 # Training Hyperparameters
 # ========================================
-EPOCHS=2
+EPOCHS=10
 SCENE_L=0
 SCENE_R=10
 SAVE_FREQ=1
 SCENE_INTERVAL=1
 VIEW_INTERVAL=10
-BATCH_SIZE=4
-CENTER_NUM=16
-STEP_CNT=2
+BATCH_SIZE=2
+CENTER_NUM=64
+STEP_CNT=4
 LR=1e-3
 GROUP_NUM=512
 ANCHOR_NUM=7

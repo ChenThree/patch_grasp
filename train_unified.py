@@ -454,7 +454,7 @@ def run():
                                          theta_k_cls=args.theta_k_cls,
                                          feat_dim=args.embed_dim,
                                          anchor_w=args.anchor_w,
-                                         geometry_encoder='pointmlp',
+                                         geometry_encoder=args.mode,
                                          fusion_type=args.fusion_type,
                                          use_detr_head=args.use_detr,
                                          detr_num_queries=args.detr_num_queries,
