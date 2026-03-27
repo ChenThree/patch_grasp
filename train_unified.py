@@ -248,15 +248,15 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
                 else:
                     local_patches[..., 3:] /= args.anchor_w / 1e3
 
-            # Prepare point cloud input
-            if args.use_fullpc:
-                input_pcs = local_gtpcs
-            elif args.use_patchpc:
+            # Prepare point cloud input (same logic as train.py)
+            if args.use_patchpc:
+                # Use patch as point cloud
                 input_pcs = local_patches.view(len(local_patches), -1,
                                                6).contiguous()
             else:
-                input_pcs = local_partialpcs if 'local_partialpcs' in locals(
-                ) else pc_group
+                # Use segmented point clouds from data_process
+                # pc_group is already set based on use_fullpc in data_process
+                input_pcs = pc_group
 
             # Ensure input_pcs has 6 channels
             if input_pcs.shape[-1] != 6:
@@ -859,10 +859,8 @@ def run():
                             lr=args.lr,
                             weight_decay=args.weight_decay)
 
-    # Cosine annealing scheduler
-    scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer,
-                                                     T_max=args.epochs,
-                                                     eta_min=args.lr / 100)
+    # StepLR scheduler (same as train.py)
+    scheduler = optim.lr_scheduler.StepLR(optimizer, args.epochs // 2, 0.1)
 
     # BN momentum scheduler (same as train.py)
     BN_MOMENTUM_INIT = 0.5
@@ -932,6 +930,21 @@ def run():
                                        anchors, args)
         if is_main_process():
             logging.info(f'Val Loss: {val_results["total_loss"]:.4f}')
+            # Coverage
+            if val_results['label_cnt'] > 0:
+                coverage = val_results['cover_cnt'] / val_results['label_cnt']
+                logging.info(
+                    f'Val Coverage: {coverage:.2f} ({val_results["cover_cnt"]:.0f}/{val_results["label_cnt"]:.0f})'
+                )
+            # Multi-scale accuracy metrics
+            for scale_factor in eval_scale:
+                grasp_key = f'grasp_{scale_factor}'
+                if grasp_key in val_results:
+                    acc = val_results[grasp_key][0] / max(
+                        val_results[grasp_key][1], 1)
+                    logging.info(
+                        f'Val Grasp@{scale_factor}: {acc:.2f} ({val_results[grasp_key][0]:.0f}/{val_results[grasp_key][1]:.0f})'
+                    )
 
         # Save checkpoint (same logic as train.py)
         if is_main_process():
