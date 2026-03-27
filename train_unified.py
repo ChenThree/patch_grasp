@@ -602,21 +602,45 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
         if args.timing:
             time_forward += time() - t0
 
-        # Filter predictions to only include DETR output keys
         t0 = time()
-        pred_dict = {
-            k: v
-            for k, v in predictions.items()
-            if k in ['angles', 'widths', 'offsets', 'confidences']
-        }
+        if use_detr:
+            # DETR head: compute DETR loss
+            pred_dict = {
+                k: v
+                for k, v in predictions.items()
+                if k in ['angles', 'widths', 'offsets', 'confidences']
+            }
+            detr_targets = convert_grasp_labels_to_detr_targets(gg_labels,
+                                                                device='cuda')
+            loss_dict = criterion(pred_dict, detr_targets)
+            loss = loss_dict['total_loss']
+        else:
+            # MLP head: compute anchor-based losses
+            _, pred, offset, theta_cls, theta_offset, width_reg = predictions
+            theta_lossd = compute_theta_width_loss(theta_cls,
+                                                   theta_offset,
+                                                   width_reg,
+                                                   gg_labels,
+                                                   anchor_w=args.anchor_w)
+            theta_loss = theta_lossd['loss']
+            theta_losses = theta_lossd['losses']
 
-        # Convert labels to DETR format
-        detr_targets = convert_grasp_labels_to_detr_targets(gg_labels,
-                                                            device='cuda')
+            grasp_info = None  # Will be set later
+            multi_cls_loss, offset_loss = compute_multicls_loss(pred,
+                                                                offset,
+                                                                gg_labels,
+                                                                grasp_info,
+                                                                anchors,
+                                                                args=args)
 
-        # Compute loss
-        loss_dict = criterion(pred_dict, detr_targets)
-        loss = loss_dict['total_loss']
+            loss = theta_loss + multi_cls_loss + offset_loss
+            loss_dict = {
+                'total_loss': loss,
+                'theta_loss': theta_loss,
+                'multi_cls_loss': multi_cls_loss,
+                'offset_loss': offset_loss,
+                'losses': theta_losses
+            }
         if args.timing:
             time_loss += time() - t0
 
@@ -672,17 +696,29 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
                 logging.info(
                     f'total_loss: {sum_losses["total_loss"] / log_batch_cnt:.4f}'
                 )
-                logging.info(
-                    f'angle_loss: {sum_losses["angle_loss"] / log_batch_cnt:.4f}'
-                )
-                logging.info(
-                    f'width_loss: {sum_losses["width_loss"] / log_batch_cnt:.4f}'
-                )
-                logging.info(
-                    f'offset_loss: {sum_losses["offset_loss"] / log_batch_cnt:.4f}'
-                )
-                logging.info(
-                    f'conf_loss: {sum_losses["conf_loss"] / log_batch_cnt:.4f}')
+                if use_detr:
+                    logging.info(
+                        f'angle_loss: {sum_losses["angle_loss"] / log_batch_cnt:.4f}'
+                    )
+                    logging.info(
+                        f'width_loss: {sum_losses["width_loss"] / log_batch_cnt:.4f}'
+                    )
+                    logging.info(
+                        f'offset_loss: {sum_losses["offset_loss"] / log_batch_cnt:.4f}'
+                    )
+                    logging.info(
+                        f'conf_loss: {sum_losses["conf_loss"] / log_batch_cnt:.4f}'
+                    )
+                else:
+                    logging.info(
+                        f'theta_loss: {sum_losses["theta_loss"] / log_batch_cnt:.4f}'
+                    )
+                    logging.info(
+                        f'multi_cls_loss: {sum_losses["multi_cls_loss"] / log_batch_cnt:.4f}'
+                    )
+                    logging.info(
+                        f'offset_loss: {sum_losses["offset_loss"] / log_batch_cnt:.4f}'
+                    )
 
             # Reset
             sum_losses = {k: 0 for k in sum_losses.keys()}
@@ -742,12 +778,15 @@ def run():
         tb, save_folder = prepare_logger(args)
 
     if is_main_process():
-        logging.info('Training UnifiedPatchMultiGraspNet with DETR head')
+        head_type = 'DETR' if args.use_detr else 'MLP'
+        logging.info(
+            f'Training UnifiedPatchMultiGraspNet with {head_type} head')
         logging.info(f'Feature dim: {args.embed_dim}')
         logging.info(f'Fusion type: {args.fusion_type}')
         logging.info(f'Anchor width: {args.anchor_w:.1f}')
-        logging.info(f'DETR queries: {args.detr_num_queries}')
-        logging.info(f'DETR group size: {args.detr_group_size}')
+        if args.use_detr:
+            logging.info(f'DETR queries: {args.detr_num_queries}')
+            logging.info(f'DETR group size: {args.detr_group_size}')
 
     # Load Dataset (same as train.py)
     if is_main_process():
@@ -911,6 +950,11 @@ def run():
                                            shuffle=False,
                                            num_workers=args.num_workers)
 
+    # Check which head is being used (for logging)
+    use_detr = getattr(
+        localnet.module if hasattr(localnet, 'module') else localnet,
+        'use_detr_head', False)
+
     # Training loop
     best_loss = float('inf')
 
@@ -929,19 +973,33 @@ def run():
         # Log training losses to tensorboard (same as train.py)
         if is_main_process():
             tb.add_scalar('train_loss/loss', train_results['total_loss'], epoch)
-            tb.add_scalar('train_loss/angle_loss', train_results['angle_loss'],
-                          epoch)
-            tb.add_scalar('train_loss/width_loss', train_results['width_loss'],
-                          epoch)
-            tb.add_scalar('train_loss/offset_loss',
-                          train_results['offset_loss'], epoch)
-            tb.add_scalar('train_loss/conf_loss', train_results['conf_loss'],
-                          epoch)
             logging.info(f'Train Loss: {train_results["total_loss"]:.4f}')
-            logging.info(f'  Angle Loss: {train_results["angle_loss"]:.4f}')
-            logging.info(f'  Width Loss: {train_results["width_loss"]:.4f}')
-            logging.info(f'  Offset Loss: {train_results["offset_loss"]:.4f}')
-            logging.info(f'  Conf Loss: {train_results["conf_loss"]:.4f}')
+            if use_detr:
+                tb.add_scalar('train_loss/angle_loss',
+                              train_results['angle_loss'], epoch)
+                tb.add_scalar('train_loss/width_loss',
+                              train_results['width_loss'], epoch)
+                tb.add_scalar('train_loss/offset_loss',
+                              train_results['offset_loss'], epoch)
+                tb.add_scalar('train_loss/conf_loss',
+                              train_results['conf_loss'], epoch)
+                logging.info(f'  Angle Loss: {train_results["angle_loss"]:.4f}')
+                logging.info(f'  Width Loss: {train_results["width_loss"]:.4f}')
+                logging.info(
+                    f'  Offset Loss: {train_results["offset_loss"]:.4f}')
+                logging.info(f'  Conf Loss: {train_results["conf_loss"]:.4f}')
+            else:
+                tb.add_scalar('train_loss/theta_loss',
+                              train_results['theta_loss'], epoch)
+                tb.add_scalar('train_loss/multi_cls_loss',
+                              train_results['multi_cls_loss'], epoch)
+                tb.add_scalar('train_loss/offset_loss',
+                              train_results['offset_loss'], epoch)
+                logging.info(f'  Theta Loss: {train_results["theta_loss"]:.4f}')
+                logging.info(
+                    f'  MultiCls Loss: {train_results["multi_cls_loss"]:.4f}')
+                logging.info(
+                    f'  Offset Loss: {train_results["offset_loss"]:.4f}')
 
         # Validate
         logging.info('Validating...')
