@@ -369,13 +369,16 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
                     )
             else:
                 # MLP head: compute anchor-based losses
-                # Extract predictions from model output
-                if args.patch_only:
-                    _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
-                        local_patches)
-                else:
-                    _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
-                        pc_group, local_patches)
+                # Extract predictions from model output (dict format)
+                # UnifiedPatchMultiGraspNet always expects (patches, points)
+                predictions = localnet(local_patches, input_pcs)
+
+                # Extract MLP head outputs from dict
+                theta_cls = predictions['theta_cls']
+                theta_offset = predictions['theta_offset']
+                width_reg = predictions['width_reg']
+                pred = predictions['anchor_cls']
+                offset = predictions['offset_reg']
 
                 # Compute theta loss
                 theta_lossd = compute_theta_width_loss(theta_cls,
@@ -492,15 +495,30 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
     train)."""
     localnet.train()
 
-    results = {
-        'total_loss': 0,
-        'angle_loss': 0,
-        'width_loss': 0,
-        'offset_loss': 0,
-        'conf_loss': 0,
-    }
+    # Check which head is being used
+    use_detr = getattr(
+        localnet.module if hasattr(localnet, 'module') else localnet,
+        'use_detr_head', False)
 
-    sum_losses = {k: 0 for k in results.keys()}
+    # Initialize results dict based on head type
+    if use_detr:
+        results = {
+            'total_loss': 0,
+            'angle_loss': 0,
+            'width_loss': 0,
+            'offset_loss': 0,
+            'conf_loss': 0,
+        }
+    else:
+        results = {
+            'total_loss': 0,
+            'theta_loss': 0,
+            'multi_cls_loss': 0,
+            'offset_loss': 0,
+            'losses': {},
+        }
+
+    sum_losses = {k: 0 for k in results.keys() if k != 'losses'}
     batch_idx = -1
     start = time()
 
@@ -520,9 +538,6 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
 
     # For anchor shift (only used with MLP head)
     cur_labels = torch.zeros((0, 9), dtype=torch.float32, device='cuda')
-    use_detr = getattr(
-        localnet.module if hasattr(localnet, 'module') else localnet,
-        'use_detr_head', False)
 
     for idxs, _, _, _, data_list, camera_list in tqdm(train_data,
                                                       desc='train',
@@ -616,7 +631,12 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
             loss = loss_dict['total_loss']
         else:
             # MLP head: compute anchor-based losses
-            _, pred, offset, theta_cls, theta_offset, width_reg = predictions
+            # predictions is a dict with keys: theta_cls, theta_offset, width_reg, anchor_cls, offset_reg
+            theta_cls = predictions['theta_cls']
+            theta_offset = predictions['theta_offset']
+            width_reg = predictions['width_reg']
+            pred = predictions['anchor_cls']
+            offset = predictions['offset_reg']
             theta_lossd = compute_theta_width_loss(theta_cls,
                                                    theta_offset,
                                                    width_reg,
@@ -625,7 +645,19 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
             theta_loss = theta_lossd['loss']
             theta_losses = theta_lossd['losses']
 
-            grasp_info = None  # Will be set later
+            # Get grasp_info from theta predictions (same as train.py)
+            # Detach to avoid gradient issues in compute_multicls_loss
+            eps = 1e-6
+            theta_cls_sigmoid = theta_cls.sigmoid().clip(eps, 1 - eps).detach()
+            anchors_idx = theta_cls_sigmoid.max(1)[1].unsqueeze(1)
+            theta_range = torch.pi
+            anchor_step = theta_range / theta_cls.shape[1]
+            da = torch.gather(theta_offset.clip(-0.5, 0.5).detach(),
+                              dim=1,
+                              index=anchors_idx)
+            thetas = anchor_step * (anchors_idx + da + 0.5) - theta_range / 2
+            grasp_info = thetas
+
             multi_cls_loss, offset_loss = compute_multicls_loss(pred,
                                                                 offset,
                                                                 gg_labels,
@@ -674,7 +706,7 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
 
         # Accumulate losses
         for key in results:
-            if key in loss_dict:
+            if key in loss_dict and key != 'losses':
                 sum_losses[key] += loss_dict[key].item()
                 results[key] += loss_dict[key].item()
 
@@ -762,7 +794,8 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
     # Final averaging
     batch_idx += 1
     for key in results:
-        results[key] /= batch_idx
+        if key != 'losses' and isinstance(results[key], (int, float)):
+            results[key] /= batch_idx
 
     return results
 
