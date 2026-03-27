@@ -299,6 +299,38 @@ The project does not use traditional unit tests. Instead, it relies on:
 4. **Demo**: Test on sample images using `demo.sh`
 5. **Deployment**: Use `execute_grasp.py` for real robot experiments
 
+## Agent Guidelines (Safe Development)
+
+本项目遵循 `safe-init` skill 的安全开发规范。Kimi 在修改代码时必须遵守：
+
+### 绝对禁止
+
+- ❌ **不要擅自修改未授权的文件** - 只修改明确要求的文件，不"顺便"修改相关文件
+- ❌ **不要自动执行 git 提交** - 必须等待用户明确说"提交"或"commit"
+- ❌ **不要自动执行 git push** - 必须等待用户明确指示
+- ❌ **不要擅自执行 `git checkout`** - 会丢弃工作区修改，必须先确认用户意图
+- ❌ **不要删除模型文件** (`*.pt`, `*.pth`, `*.ckpt`, `*.safetensors`)
+- ❌ **不要擅自杀掉 GPU 进程** 或清空 GPU 内存
+
+### 必须遵守的流程
+
+1. **修改前确认** - 修改 >3 个文件或核心模块前，先展示计划并等待确认
+2. **git 提交流程** - 展示 `git diff --stat` → 询问确认 → 执行提交 → 询问是否 push
+3. **代码备份** - 修改前自动备份文件（`file.py.bak.时间戳`）
+4. **批量操作** - 重构/删除代码前，先说明影响范围并等待确认
+
+### 危险操作确认
+
+以下操作必须先展示影响并明确询问：
+
+- `git checkout -- .`、`git restore .` - 会丢弃所有未提交修改
+- `git reset --hard`、`git clean -fd` - 强制重置/清理
+- `git push -f` - 强制推送
+
+详见：`~/.kimi/skills/safe-init/SKILL.md`
+
+---
+
 ## Security Considerations
 
 - No network services or APIs exposed

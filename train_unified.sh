@@ -10,7 +10,7 @@ export NCCL_SOCKET_IFNAME=lo
 # ========================================
 # Configuration
 # ========================================
-DESCRIPTION='detr_realsense'
+DESCRIPTION='coordresnet_detr_realsense'
 CAMERA='realsense'
 GPUS=0
 
@@ -39,7 +39,7 @@ SCENE_L=0
 SCENE_R=10
 SAVE_FREQ=1
 SCENE_INTERVAL=1
-VIEW_INTERVAL=10
+VIEW_INTERVAL=1
 BATCH_SIZE=2
 CENTER_NUM=64
 STEP_CNT=4

@@ -499,6 +499,14 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
     batch_idx = -1
     start = time()
 
+    # Timing statistics
+    time_data = 0
+    time_preprocess = 0
+    time_forward = 0
+    time_loss = 0
+    time_backward = 0
+    time_anchor_shift = 0
+
     optimizer.zero_grad()
 
     # Initialize loss function (only for DETR head)
@@ -516,6 +524,7 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
         batch_idx += 1
 
         # Process local data (same as train.py)
+        t0 = time()
         local_centers, local_patches, local_partialpcs, local_gtpcs, gg_labels, total_labels = process_local_data(
             data_list,
             args.group_num,
@@ -523,8 +532,10 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
             mode='fps',
             aug_theta=args.aug_theta,
             aug_scale=args.aug_scale)
+        time_data += time() - t0
 
         # Prepare patches
+        t0 = time()
         local_rgbs = local_patches[..., :3]
         local_xys = local_patches[..., 5:]
         if args.use_fullpc:
@@ -572,11 +583,15 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
             elif input_pcs.shape[-1] < 6:
                 repeat_factor = 6 // input_pcs.shape[-1] + 1
                 input_pcs = input_pcs.repeat(1, 1, repeat_factor)[:, :, :6]
+        time_preprocess += time() - t0
 
         # Forward pass
+        t0 = time()
         predictions = localnet(local_patches, input_pcs)
+        time_forward += time() - t0
 
         # Filter predictions to only include DETR output keys
+        t0 = time()
         pred_dict = {
             k: v
             for k, v in predictions.items()
@@ -590,8 +605,10 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
         # Compute loss
         loss_dict = criterion(pred_dict, detr_targets)
         loss = loss_dict['total_loss']
+        time_loss += time() - t0
 
         # Backward
+        t0 = time()
         loss.backward()
 
         # Gradient clipping (important for DETR/Transformer)
@@ -599,12 +616,13 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
             nn.utils.clip_grad_norm_(localnet.parameters(), max_norm=5.0)
             optimizer.step()
             optimizer.zero_grad()
+        time_backward += time() - t0
 
         # Collect labels for anchor shift (only for MLP head)
         if not use_detr and epoch < shift_epoch:
+            t0 = time()
             cur_labels = torch.cat([cur_labels, total_labels], 0)
             if len(cur_labels) > 1e7:
-                shift_start = time()
                 old_gammas = anchors['gamma'].clone()
                 old_betas = anchors['beta'].clone()
                 anchors = shift_anchors(cur_labels.cpu(), anchors)
@@ -612,10 +630,7 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
                 error += (old_betas - anchors['beta']).abs().sum()
                 if is_main_process():
                     logging.info(f'shift error == {error:.5f}')
-                    logging.info(f'shift time == {time() - shift_start:.3f}')
-                cur_labels = torch.zeros((0, 9),
-                                         dtype=torch.float32,
-                                         device='cuda')
+            time_anchor_shift += time() - t0
 
         # Accumulate losses
         for key in results:
@@ -655,6 +670,42 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
 
             # Reset
             sum_losses = {k: 0 for k in sum_losses.keys()}
+
+            # Log timing breakdown
+            if is_main_process():
+                total_time = time_data + time_preprocess + time_forward + time_loss + time_backward + time_anchor_shift
+                if total_time > 0:
+                    logging.info(
+                        f'Timing (avg per batch, {log_batch_cnt} batches):')
+                    logging.info(
+                        f'  Data loading:   {time_data / log_batch_cnt:.3f}s ({time_data/total_time*100:.1f}%)'
+                    )
+                    logging.info(
+                        f'  Preprocessing:  {time_preprocess / log_batch_cnt:.3f}s ({time_preprocess/total_time*100:.1f}%)'
+                    )
+                    logging.info(
+                        f'  Forward:        {time_forward / log_batch_cnt:.3f}s ({time_forward/total_time*100:.1f}%)'
+                    )
+                    logging.info(
+                        f'  Loss compute:   {time_loss / log_batch_cnt:.3f}s ({time_loss/total_time*100:.1f}%)'
+                    )
+                    logging.info(
+                        f'  Backward:       {time_backward / log_batch_cnt:.3f}s ({time_backward/total_time*100:.1f}%)'
+                    )
+                    if time_anchor_shift > 0:
+                        logging.info(
+                            f'  Anchor shift:   {time_anchor_shift / log_batch_cnt:.3f}s ({time_anchor_shift/total_time*100:.1f}%)'
+                        )
+                    logging.info(
+                        f'  Total:          {total_time / log_batch_cnt:.3f}s')
+
+                # Reset timers
+                time_data = 0
+                time_preprocess = 0
+                time_forward = 0
+                time_loss = 0
+                time_backward = 0
+                time_anchor_shift = 0
 
     # Final averaging
     batch_idx += 1

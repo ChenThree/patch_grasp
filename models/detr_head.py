@@ -279,28 +279,35 @@ class DETRGraspLoss(nn.Module):
         if K == 0:
             return {'pred_idx': self.empty.long(), 'gt_idx': self.empty.long()}
 
-        # Build cost matrix (K, N)
-        cost_matrix = torch.zeros(K, N, device=pred['angles'].device)
+        # Vectorized cost matrix computation (K, N)
+        # pred: (N, C), tgt: (K, C)
+        pred_angles = pred['angles'].squeeze(-1)  # (N,)
+        tgt_angles = tgt['angles']  # (K,)
 
-        for i in range(K):
-            for j in range(N):
-                # Angle cost (consider circular nature)
-                angle_diff = torch.abs(pred['angles'][j] - tgt['angles'][i])
-                angle_diff = torch.min(angle_diff, 2 * math.pi - angle_diff)
-                angle_cost = angle_diff.item()
+        # Angle cost: |pred - tgt| with circular handling
+        # (K, 1) - (1, N) -> (K, N)
+        angle_diff = torch.abs(
+            tgt_angles.unsqueeze(1) - pred_angles.unsqueeze(0))
+        angle_diff = torch.min(angle_diff, 2 * math.pi - angle_diff)
 
-                # Width cost
-                width_cost = torch.abs(pred['widths'][j] -
-                                       tgt['widths'][i]).item()
+        # Width cost
+        pred_widths = pred['widths'].squeeze(-1)  # (N,)
+        tgt_widths = tgt['widths']  # (K,)
+        width_diff = torch.abs(
+            tgt_widths.unsqueeze(1) - pred_widths.unsqueeze(0))
 
-                # Offset cost
-                offset_cost = torch.norm(pred['offsets'][j] -
-                                         tgt['offsets'][i]).item()
+        # Offset cost
+        pred_offsets = pred['offsets']  # (N, 3)
+        tgt_offsets = tgt['offsets']  # (K, 3)
+        # (K, 1, 3) - (1, N, 3) -> (K, N, 3) -> norm -> (K, N)
+        offset_diff = torch.norm(tgt_offsets.unsqueeze(1) -
+                                 pred_offsets.unsqueeze(0),
+                                 dim=-1)
 
-                # Total cost (weighted sum)
-                cost_matrix[i, j] = (self.angle_weight * angle_cost +
-                                     self.width_weight * width_cost +
-                                     self.offset_weight * offset_cost)
+        # Combine costs
+        cost_matrix = (self.angle_weight * angle_diff +
+                       self.width_weight * width_diff +
+                       self.offset_weight * offset_diff)
 
         # Hungarian algorithm
         row_ind, col_ind = linear_sum_assignment(cost_matrix.cpu().numpy())
