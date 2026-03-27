@@ -346,7 +346,7 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
                         thre_dis = dis_criterion * scale_factor
                         thre_rot = rot_criterion * scale_factor
                         r_g, r_d, r_r = calculate_6d_match(
-                            pred_grasp.cpu().numpy(),
+                            pred_grasp,
                             gg_ori_labels,
                             threshold_dis=thre_dis,
                             threshold_rot=thre_rot)
