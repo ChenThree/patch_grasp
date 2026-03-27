@@ -297,9 +297,71 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
                     if key in loss_dict:
                         results[key] += loss_dict[key].item()
 
-                # For DETR, we need to convert predictions to 6D format for evaluation
-                # This is a simplified version - full implementation would decode DETR outputs
-                # TODO: Add full DETR to 6D grasp conversion for evaluation metrics
+                # Convert DETR predictions to 6D grasp format for evaluation
+                # Filter by confidence threshold
+                conf_threshold = 0.5
+                B = pred_dict['confidences'].size(0)
+
+                all_pred_grasps = []
+                for b in range(B):
+                    confs = pred_dict['confidences'][b].squeeze(-1)
+                    valid_mask = confs > conf_threshold
+
+                    if valid_mask.sum() > 0:
+                        angles_b = pred_dict['angles'][b][valid_mask]
+                        widths_b = pred_dict['widths'][b][valid_mask]
+                        offsets_b = pred_dict['offsets'][b][valid_mask]
+                        confs_b = confs[valid_mask]
+
+                        # Get center for this sample
+                        if len(valid_local_centers[0]) > b:
+                            center_b = valid_local_centers[0][b]
+                        else:
+                            center_b = valid_local_centers[0][0]
+
+                        # Build 6D grasps: [x, y, z, theta, gamma, beta, width, score, collision]
+                        for i in range(angles_b.size(0)):
+                            pos = center_b[:3] + offsets_b[i]
+                            grasp = torch.tensor([
+                                pos[0].item(), pos[1].item(), pos[2].item(),
+                                angles_b[i, 0].item(), 0.0, 0.0,
+                                widths_b[i, 0].item(), confs_b[i].item(), 0.0
+                            ],
+                                                 device='cuda')
+                            all_pred_grasps.append(grasp)
+
+                if len(all_pred_grasps) > 0:
+                    pred_grasp = torch.stack(all_pred_grasps)
+
+                    # Collision detection on predicted grasps
+                    points_sq = points.squeeze()
+                    if args.collision_detect:
+                        _, valid_mask = collision_detect(points_sq,
+                                                         pred_grasp,
+                                                         mode='graspnet')
+                        pred_grasp = pred_grasp[valid_mask]
+
+                    # Multi-scale evaluation
+                    for scale_factor in eval_scale:
+                        thre_dis = dis_criterion * scale_factor
+                        thre_rot = rot_criterion * scale_factor
+                        r_g, r_d, r_r = calculate_6d_match(
+                            pred_grasp.cpu().numpy(),
+                            gg_ori_labels,
+                            threshold_dis=thre_dis,
+                            threshold_rot=thre_rot)
+                        results[f'grasp_{scale_factor}'] += r_g
+                        results[f'trans_{thre_dis}'] += r_d
+                        results[f'rot_{thre_rot}'] += r_r
+
+                    # Coverage
+                    from dataset.evaluation import calculate_coverage
+                    cover_cnt = calculate_coverage(pred_grasp, gg_ori_labels)
+                    results['cover_cnt'] += cover_cnt
+                    results['label_cnt'] += len(gg_ori_labels)
+
+                    # Loss is already accumulated above
+                    results['loss'] += loss_dict['total_loss'].item()
             else:
                 # MLP head: compute anchor-based losses
                 # Extract predictions from model output
