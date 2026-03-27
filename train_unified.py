@@ -938,7 +938,8 @@ def run():
                             weight_decay=args.weight_decay)
 
     # StepLR scheduler (same as train.py)
-    scheduler = optim.lr_scheduler.StepLR(optimizer, args.epochs // 2, 0.1)
+    step_size = max(args.epochs // 2, 1)  # Ensure step_size >= 1
+    scheduler = optim.lr_scheduler.StepLR(optimizer, step_size, 0.1)
 
     # BN momentum scheduler (same as train.py)
     BN_MOMENTUM_INIT = 0.5
