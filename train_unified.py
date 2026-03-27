@@ -31,7 +31,7 @@ from models.unified_graspnet import UnifiedPatchMultiGraspNet
 from models.utils import BNMomentumScheduler
 from models.detr_head import DETRGraspLoss
 from train_utils import (eval_scale, get_optimizer, is_main_process, parse_args,
-                         prepare_logger, prepare_torch)
+                         log_match_result, prepare_logger, prepare_torch)
 
 # Constants for validation
 dis_criterion = 0.05
@@ -929,22 +929,16 @@ def run():
         val_results = validate_unified(epoch, anchornet, localnet, val_data,
                                        anchors, args)
         if is_main_process():
-            logging.info(f'Val Loss: {val_results["total_loss"]:.4f}')
+            # Log validation results (same format as train.py)
+            logging.info(f'Val Loss: {val_results["loss"]:.4f}')
             # Coverage
             if val_results['label_cnt'] > 0:
                 coverage = val_results['cover_cnt'] / val_results['label_cnt']
                 logging.info(
                     f'Val Coverage: {coverage:.2f} ({val_results["cover_cnt"]:.0f}/{val_results["label_cnt"]:.0f})'
                 )
-            # Multi-scale accuracy metrics
-            for scale_factor in eval_scale:
-                grasp_key = f'grasp_{scale_factor}'
-                if grasp_key in val_results:
-                    acc = val_results[grasp_key][0] / max(
-                        val_results[grasp_key][1], 1)
-                    logging.info(
-                        f'Val Grasp@{scale_factor}: {acc:.2f} ({val_results[grasp_key][0]:.0f}/{val_results[grasp_key][1]:.0f})'
-                    )
+            # Multi-scale accuracy metrics (same format as train.py)
+            log_match_result(val_results, dis_criterion, rot_criterion)
 
         # Save checkpoint (same logic as train.py)
         if is_main_process():
