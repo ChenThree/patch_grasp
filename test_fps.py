@@ -20,7 +20,7 @@ from dataset.evaluation import (collision_detect, detect_6d_grasp_multi,
                                 get_thetas_widths)
 from dataset.grasp import GraspGroup as OurGraspGroup
 from dataset.graspnet_dataset import GraspnetPointDataset
-from dataset.utils import square_distance
+from dataset.utils import extract_local_patches, square_distance
 from dataset.config import get_camera_intrinsic
 from heuristic_search import get_center_fps, get_scene_points
 from models.localgraspnet import PatchMultiGraspNet, PointMultiGraspNet
@@ -429,63 +429,29 @@ def inference():
 
                 # get patch
                 if args.patch_only or args.patch_fusion or args.use_patchpc:
-                    # seg local patches
-                    # using grid sample to downsample and get patches
-                    _, w, h = rgbd.shape
-                    # construct standard grid
-                    x = torch.linspace(0,
-                                       1,
-                                       args.patch_size,
-                                       device='cuda',
-                                       dtype=torch.float32)
-                    grid_x, grid_y = torch.meshgrid(x, x)
-                    grid_idxs = torch.stack([grid_x, grid_y],
-                                            -1) - 0.5  # centering
-                    # move to corresponding centers
-                    ratio = w / args.input_w
-                    # only need to convert to 2d centers
+                    # seg local patches using unified function
+                    # Convert 3D centers to 2D image coordinates
                     intrinsics = get_camera_intrinsic()
                     fx, fy = intrinsics[0, 0], intrinsics[1, 1]
                     cx, cy = intrinsics[0, 2], intrinsics[1, 2]
-                    centers_t = local_centers[:, :2] / local_centers[:, 2:]
-                    centers_t[:, 0] = centers_t[:, 0] * fx + cx
-                    centers_t[:, 1] = centers_t[:, 1] * fy + cy
-                    # print(len(centers_t))
-                    # plt.imshow(rgb.squeeze().cpu().numpy().transpose(2, 1, 0))
-                    # plt.scatter(centers_t[:, 0].cpu().numpy(),
-                    #             centers_t[:, 1].cpu().numpy(),
-                    #             c='red',
-                    #             s=16)
-                    # plt.savefig('gt_heatmap.png')
-                    # raise RuntimeError
-                    # calculate grid pos in original image
-                    grid_idxs = grid_idxs[None].expand(len(centers_t), -1, -1,
-                                                       -1)
-                    if args.adaptive_patch:
-                        # adaptive radius
-                        radius = torch.full((len(centers_t), ),
-                                            0.10,
-                                            device='cuda')
-                        # radius = 0.06 * torch.rand(len(centers_t), device='cuda') + 0.06
-                        radius *= 2 * fx / local_centers[:, 2]  # in ori image
-                        grid_idxs = grid_idxs * radius[:, None, None,
-                                                       None]  # B, S, S, 2 * B, 1, 1, 1
-                    else:
-                        grid_idxs = grid_idxs * args.patch_size * ratio
-                    # move to coresponding centers
-                    grid_idxs = grid_idxs + torch.flip(
-                        centers_t[:, None,
-                                  None], [-1])  # B, S, S, 2 + B, 1, 1, 2
-                    # normalize to [-1, 1]
-                    grid_idxs = grid_idxs / torch.FloatTensor([(h - 1), (w - 1)
-                                                               ]).cuda() * 2 - 1
-                    local_patches = F.grid_sample(rgbd[None].expand(
-                        len(centers_t), -1, -1, -1),
-                                                  grid_idxs,
-                                                  mode='nearest',
-                                                  align_corners=False)
-                    local_patches = local_patches.permute(0, 3, 2,
-                                                          1).contiguous()
+                    centers_2d = local_centers[:, :2] / local_centers[:, 2:]
+                    centers_2d[:, 0] = centers_2d[:, 0] * fx + cx
+                    centers_2d[:, 1] = centers_2d[:, 1] * fy + cy
+
+                    # Extract patches using unified function
+                    centers_depth = local_centers[:,
+                                                  2] if args.adaptive_patch else None
+                    local_patches = extract_local_patches(
+                        rgbd,
+                        centers_2d,
+                        args.patch_size,
+                        args.input_w,
+                        args.input_h,
+                        adaptive_patch=args.adaptive_patch,
+                        anchor_w=0.10,
+                        camera=args.camera,
+                        centers_depth=centers_depth,
+                        return_type='torch')
                 else:
                     local_patches = None
                     # seg point cloud

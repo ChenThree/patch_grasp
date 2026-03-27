@@ -18,6 +18,7 @@ from thop import clever_format, profile
 
 from customgraspnetAPI import GraspGroup as GraspNetGraspGroup
 from dataset.config import camera, get_camera_intrinsic
+from dataset.utils import extract_local_patches
 from dataset.evaluation import (collision_detect, detect_6d_grasp_multi,
                                 get_thetas_widths)
 from dataset.grasp import Grasp
@@ -220,43 +221,21 @@ def heuristic_search(args,
                                                   (args.input_w, args.input_h),
                                                   append_random_center=False,
                                                   is_training=False)
-            # using grid sample to downsample and get patches
-            _, w, h = rgbd.shape
-            # construct standard grid
-            x = torch.linspace(0,
-                               1,
-                               args.patch_size,
-                               device='cuda',
-                               dtype=torch.float32)
-            grid_x, grid_y = torch.meshgrid(x, x)
-            grid_idxs = torch.stack([grid_x, grid_y], -1) - 0.5  # centering
-            # move to corresponding centers
-            ratio = w / args.input_w
-            centers_t = ratio * torch.from_numpy(rect_gg.centers).cuda()  # N, 2
-            # calculate grid pos in original image
-            grid_idxs = grid_idxs[None].expand(len(centers_t), -1, -1, -1)
-            if args.adaptive_patch:
-                # adaptive radius
-                intrinsics = get_camera_intrinsic()
-                fx = intrinsics[0, 0]
-                radius = torch.full((len(centers_t), ), r, device='cuda')
-                radius *= 2 * fx / valid_local_centers[0][:, 2]  # in ori image
-                grid_idxs = grid_idxs * radius[:, None, None,
-                                               None]  # B, S, S, 2 * B, 1, 1, 1
-            else:
-                grid_idxs = grid_idxs * args.patch_size * ratio
-            # move to coresponding centers
-            grid_idxs = grid_idxs + torch.flip(centers_t[:, None, None],
-                                               [-1])  # B, S, S, 2 + B, 1, 1, 2
-            # normalize to [-1, 1]
-            grid_idxs = grid_idxs / torch.FloatTensor([(h - 1),
-                                                       (w - 1)]).cuda() * 2 - 1
-            local_patches = F.grid_sample(rgbd[None].expand(
-                len(centers_t), -1, -1, -1),
-                                          grid_idxs,
-                                          mode='nearest',
-                                          align_corners=False)
-            local_patches = local_patches.permute(0, 3, 2, 1).contiguous()
+            # Extract patches using unified function
+            centers_depth = valid_local_centers[
+                0][:, 2] if args.adaptive_patch else None
+            local_patches = extract_local_patches(
+                rgbd,
+                rect_gg.centers,
+                args.patch_size,
+                args.input_w,
+                args.input_h,
+                adaptive_patch=args.adaptive_patch,
+                anchor_w=r / 2,  # r is the radius, convert to width
+                camera=args.camera,
+                centers_depth=centers_depth,
+                return_type='torch')
+            # Note: local_patches is [N, S, S, C], already permuted
         else:
             local_patches = None
             # seg local regions

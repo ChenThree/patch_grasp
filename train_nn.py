@@ -27,7 +27,7 @@ from dataset.grasp import RectGraspGroup
 from dataset.graspnet_dataset import GraspnetPointDataset, PartGraspDataset
 from dataset.pc_dataset_tools import (data_process, get_center_group_label,
                                       get_ori_grasp_label, process_local_data)
-from dataset.utils import shift_anchors
+from dataset.utils import extract_local_patches, shift_anchors
 from dataset.evaluation import get_rotation
 from models.anchornet import AnchorGraspNet
 from models.localgraspnet_nn import PointNNMultiGraspNet
@@ -73,11 +73,12 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
     batch_idx = -1
     with torch.no_grad():
         for anchor_data, rgb, depth, grasppaths, gtdepth, fullpcs, cameras in tqdm(
-                val_data, desc='valid', ncols=80, disable=not is_main_process()):
+                val_data, desc='valid', ncols=80,
+                disable=not is_main_process()):
             batch_idx += 1
             camera = cameras[0]
             rgb, depth, gtdepth = rgb.cuda(), depth.cuda(), gtdepth.cuda()
-            
+
             # Get scene points
             points, _, _ = val_data.dataset.helper.to_scene_points(
                 rgb, depth, include_rgb=False)
@@ -87,13 +88,13 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                 depth, vanilla=args.use_vanilla_coord)
             gtxyzs = val_data.dataset.helper.to_xyz_maps(
                 gtdepth, vanilla=args.use_vanilla_coord)
-            
+
             # Get RGBD input
             if args.use_fullpc:
                 rgbd = torch.cat([rgb.squeeze(), gtxyzs.squeeze()], 0)
             else:
                 rgbd = torch.cat([rgb.squeeze(), xyzs.squeeze()], 0)
-            
+
             # Get labels
             gg_ori_labels = get_ori_grasp_label(grasppaths)
             all_grasp_labels = []
@@ -133,35 +134,20 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
                 print('No partial point clouds')
                 continue
 
-            # Grid sample to downsample and get patches
-            _, w, h = rgbd.shape
-            x = torch.linspace(0,
-                               1,
-                               args.patch_size,
-                               device='cuda',
-                               dtype=torch.float32)
-            grid_x, grid_y = torch.meshgrid(x, x)
-            grid_idxs = torch.stack([grid_x, grid_y], -1) - 0.5
-            ratio = w / args.input_w
-            centers_t = ratio * torch.from_numpy(rect_gg.centers).cuda()
-            grid_idxs = grid_idxs[None].expand(len(centers_t), -1, -1, -1)
-            if args.adaptive_patch:
-                intrinsics = get_camera_intrinsic(camera)
-                fx = intrinsics[0, 0]
-                radius = torch.full((len(centers_t), ), 0.10, device='cuda')
-                radius *= 2 * fx / valid_local_centers[0][:, 2]
-                grid_idxs = grid_idxs * radius[:, None, None, None]
-            else:
-                grid_idxs = grid_idxs * args.patch_size * ratio
-            grid_idxs = grid_idxs + torch.flip(centers_t[:, None, None], [-1])
-            grid_idxs = grid_idxs / torch.FloatTensor([(h - 1),
-                                                       (w - 1)]).cuda() * 2 - 1
-            local_patches = F.grid_sample(rgbd[None].expand(
-                len(centers_t), -1, -1, -1),
-                                          grid_idxs,
-                                          mode='nearest',
-                                          align_corners=False)
-            local_patches = local_patches.permute(0, 3, 2, 1).contiguous()
+            # Extract patches using unified function
+            centers_depth = valid_local_centers[
+                0][:, 2] if args.adaptive_patch else None
+            local_patches = extract_local_patches(
+                rgbd,
+                rect_gg.centers,
+                args.patch_size,
+                args.input_w,
+                args.input_h,
+                adaptive_patch=args.adaptive_patch,
+                anchor_w=0.10,
+                camera=camera,
+                centers_depth=centers_depth,
+                return_type='torch')
 
             # Normalize space
             if args.norm_space:
@@ -208,7 +194,8 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
             # Postprocess
             theta_cls_sigmoid = theta_cls.sigmoid().clip(eps, 1 - eps)
             theta_cls_np = theta_cls_sigmoid.detach().cpu().numpy()
-            theta_offset_np = theta_offset.clip(-0.5, 0.5).detach().cpu().numpy()
+            theta_offset_np = theta_offset.clip(-0.5,
+                                                0.5).detach().cpu().numpy()
             width_reg_np = width_reg.detach().cpu().numpy()
             thetas, widths_6d = get_thetas_widths(theta_cls_np,
                                                   theta_offset_np,
@@ -305,7 +292,7 @@ def validate(epoch, anchornet: nn.Module, localnet: nn.Module,
 def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
           optimizer: optim.Adam, anchors: dict, shift_epoch, args):
     """Training function for Point-NN based grasp network.
-    
+
     During training, we:
     1. Extract non-parametric features using Point-NN
     2. Update memory bank with (feature, target) pairs
@@ -336,10 +323,8 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
 
     data_start = time()
     data_time = 0
-    for idxs, _, _, _, data_list, camera_list in tqdm(train_data,
-                                                      desc='train',
-                                                      ncols=80,
-                                                      disable=not is_main_process()):
+    for idxs, _, _, _, data_list, camera_list in tqdm(
+            train_data, desc='train', ncols=80, disable=not is_main_process()):
         data_time += time() - data_start
         batch_idx += 1
 
@@ -485,14 +470,17 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
                 data_time = 0
                 start = time()
                 # Print loss stat
-                log_theta_loss(epoch, batch_idx,
-                               sum_theta_loss + sum_local_loss + sum_offset_loss,
-                               sum_theta_loss, sum_theta_loss_d, log_batch_cnt)
+                log_theta_loss(
+                    epoch, batch_idx,
+                    sum_theta_loss + sum_local_loss + sum_offset_loss,
+                    sum_theta_loss, sum_theta_loss_d, log_batch_cnt)
                 logging.info(
                     f'multi_cls_loss: {sum_local_loss / log_batch_cnt:.4f}')
-                logging.info(f'offset_loss: {sum_offset_loss / log_batch_cnt:.4f}')
                 logging.info(
-                    f'valid center == {valid_center_num / total_center_num:.2f}')
+                    f'offset_loss: {sum_offset_loss / log_batch_cnt:.4f}')
+                logging.info(
+                    f'valid center == {valid_center_num / total_center_num:.2f}'
+                )
                 logging.info(
                     f'memory bank size: {localnet.module.memory_bank.size}'
                     if hasattr(localnet, 'module') else
@@ -551,10 +539,9 @@ def seed_worker(worker_id):
 
 def parse_args_nn():
     """Parse arguments with Point-NN specific parameters.
-    
-    Reuses the base parse_args() from train_utils which now includes nn-specific
-    arguments with default values. This ensures consistency between train.py
-    and train_nn.py.
+
+    Reuses the base parse_args() from train_utils which now includes nn-specific arguments with default values. This
+    ensures consistency between train.py and train_nn.py.
     """
     from train_utils import parse_args as parse_base_args
     return parse_base_args()
@@ -621,21 +608,20 @@ def run():
                                anchor_k=args.anchor_k,
                                dropout=0,
                                feature_dim=128)
-    
+
     # Create Point-NN based grasp network
-    localnet = PointNNMultiGraspNet(
-        k_cls=args.anchor_num**2,
-        in_dim=6,
-        points=args.group_num,
-        theta_k_cls=6,
-        embed_dim=args.embed_dim,
-        anchor_w=args.anchor_w,
-        dropout_p=0.2,
-        use_info=args.use_info,
-        memory_bank_size=args.memory_bank_size,
-        top_k_prototypes=args.top_k_prototypes,
-        temperature=args.prototype_temp,
-        use_mlp_heads=args.use_mlp_heads)
+    localnet = PointNNMultiGraspNet(k_cls=args.anchor_num**2,
+                                    in_dim=6,
+                                    points=args.group_num,
+                                    theta_k_cls=6,
+                                    embed_dim=args.embed_dim,
+                                    anchor_w=args.anchor_w,
+                                    dropout_p=0.2,
+                                    use_info=args.use_info,
+                                    memory_bank_size=args.memory_bank_size,
+                                    top_k_prototypes=args.top_k_prototypes,
+                                    temperature=args.prototype_temp,
+                                    use_mlp_heads=args.use_mlp_heads)
 
     localnet_params = sum(p.numel() for p in localnet.parameters()
                           if p.requires_grad)
@@ -650,11 +636,16 @@ def run():
             localnet.load_state_dict(ckpt['local'], strict=False)
             if is_main_process():
                 logging.info('Loaded checkpoint!')
-            if hasattr(localnet, 'memory_bank') and localnet.memory_bank.size > 0:
+            if hasattr(localnet,
+                       'memory_bank') and localnet.memory_bank.size > 0:
                 if is_main_process():
-                    logging.info(f'Loaded memory bank with {localnet.memory_bank.size} samples!')
+                    logging.info(
+                        f'Loaded memory bank with {localnet.memory_bank.size} samples!'
+                    )
         # Legacy: load memory bank from separate file if exists
-        elif 'memory_bank' in ckpt and isinstance(ckpt['memory_bank'], str) and os.path.exists(ckpt['memory_bank']):
+        elif 'memory_bank' in ckpt and isinstance(ckpt['memory_bank'],
+                                                  str) and os.path.exists(
+                                                      ckpt['memory_bank']):
             localnet.load_memory_bank(ckpt['memory_bank'])
             if is_main_process():
                 logging.info(f'Loaded memory bank from legacy format!')
@@ -674,7 +665,7 @@ def run():
                 logging.info('Using saved anchors')
     else:
         shift_epoch = 0
-    
+
     # Load HGGD checkpoint
     if args.hggd_checkpoint is not None:
         ckpt = torch.load(args.hggd_checkpoint)
@@ -702,7 +693,8 @@ def run():
         # When using torchrun, environment variables are already set
         torch.distributed.init_process_group(
             backend='nccl',
-            init_method='env://' if os.environ.get('RANK') else 'tcp://127.0.0.1:23457',
+            init_method='env://'
+            if os.environ.get('RANK') else 'tcp://127.0.0.1:23457',
             world_size=args.world_size,
             rank=args.rank)
         anchornet = nn.parallel.DistributedDataParallel(anchornet.cuda())
@@ -763,15 +755,20 @@ def run():
                 t_grasp, f_grasp = val_results['grasp_0.2']
                 acc = t_grasp / (t_grasp + f_grasp)
                 tb.add_scalar('score', acc, epoch)
-                
+
                 torch.save(
                     {
-                        'anchor': anchornet.module.state_dict(),
-                        'local': localnet.module.state_dict()
-                        if hasattr(localnet, 'module') else localnet.state_dict(),
-                        'optimizer': optimizer.state_dict(),
-                        'gamma': anchors['gamma'],
-                        'beta': anchors['beta'],
+                        'anchor':
+                        anchornet.module.state_dict(),
+                        'local':
+                        localnet.module.state_dict() if hasattr(
+                            localnet, 'module') else localnet.state_dict(),
+                        'optimizer':
+                        optimizer.state_dict(),
+                        'gamma':
+                        anchors['gamma'],
+                        'beta':
+                        anchors['beta'],
                     },
                     os.path.join(
                         save_folder,
