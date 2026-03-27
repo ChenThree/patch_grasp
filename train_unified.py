@@ -297,20 +297,21 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
                         results[key] += loss_dict[key].item()
 
                 # Convert DETR predictions to 6D grasp format for evaluation
-                # Filter by confidence threshold
-                conf_threshold = 0.5
+                # Use top-k selection instead of threshold for evaluation
                 B = pred_dict['confidences'].size(0)
 
                 all_pred_grasps = []
                 for b in range(B):
                     confs = pred_dict['confidences'][b].squeeze(-1)
-                    valid_mask = confs > conf_threshold
+                    # Select top-k predictions (up to 10 per center)
+                    k = min(10, confs.numel())
+                    top_k_vals, top_k_idx = torch.topk(confs, k)
 
-                    if valid_mask.sum() > 0:
-                        angles_b = pred_dict['angles'][b][valid_mask]
-                        widths_b = pred_dict['widths'][b][valid_mask]
-                        offsets_b = pred_dict['offsets'][b][valid_mask]
-                        confs_b = confs[valid_mask]
+                    if top_k_idx.numel() > 0:
+                        angles_b = pred_dict['angles'][b][top_k_idx]
+                        widths_b = pred_dict['widths'][b][top_k_idx]
+                        offsets_b = pred_dict['offsets'][b][top_k_idx]
+                        confs_b = confs[top_k_idx]
 
                         # Get center for this sample
                         if len(valid_local_centers[0]) > b:
@@ -361,6 +362,11 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
 
                     # Loss is already accumulated above
                     results['loss'] += loss_dict['total_loss'].item()
+                else:
+                    # No grasps detected - log warning for debugging
+                    logging.warning(
+                        'No DETR grasps detected (top-k selection returned empty)'
+                    )
             else:
                 # MLP head: compute anchor-based losses
                 # Extract predictions from model output
