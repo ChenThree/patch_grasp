@@ -18,15 +18,25 @@ from thop import clever_format, profile
 from tqdm import tqdm
 
 from dataset.config import camera as default_camera
+from dataset.evaluation import (anchor_output_process, calculate_6d_match,
+                                collision_detect, detect_6d_grasp_multi,
+                                sample_2d_centers)
 from dataset.graspnet_dataset import GraspnetPointDataset, PartGraspDataset
-from dataset.pc_dataset_tools import process_local_data
-from dataset.utils import shift_anchors
+from dataset.pc_dataset_tools import (data_process, get_center_group_label,
+                                      get_ori_grasp_label, process_local_data)
+from dataset.utils import extract_local_patches, shift_anchors
 from models.anchornet import AnchorGraspNet
+from models.losses import compute_multicls_loss, compute_theta_width_loss
 from models.unified_graspnet import UnifiedPatchMultiGraspNet
 from models.utils import BNMomentumScheduler
 from models.detr_head import DETRGraspLoss
-from train_utils import (get_optimizer, is_main_process, parse_args,
+from train_utils import (eval_scale, get_optimizer, is_main_process, parse_args,
                          prepare_logger, prepare_torch)
+
+# Constants for validation
+dis_criterion = 0.05
+rot_criterion = 0.25
+eps = 1e-6
 
 
 def convert_grasp_labels_to_detr_targets(gg_labels, device='cuda'):
@@ -89,73 +99,155 @@ def seed_worker(worker_id):
     random.seed(seed)
 
 
-def validate_detr(epoch, anchornet, localnet, val_data, args):
-    """Validation function for DETR model (similar structure to train.py
-    validate)."""
-    # Fixed parameters for validation
+def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
+    """Validation function supporting both DETR and MLP heads.
+
+    Full pipeline: anchornet 2D detection -> local patches -> localnet -> 6D evaluation
+    """
     fixed_grid_size = args.grid_size
     fixed_center_num = 48
 
+    # Check which head is being used
+    use_detr = getattr(
+        localnet.module if hasattr(localnet, 'module') else localnet,
+        'use_detr_head', False)
+
+    # network eval mode
     anchornet.eval()
     localnet.eval()
     val_data.dataset.eval()
 
+    # Initialize results dict (common metrics for both heads)
     results = {
         'total_loss': 0,
-        'angle_loss': 0,
-        'width_loss': 0,
-        'offset_loss': 0,
-        'conf_loss': 0,
+        'loss': 0,
+        'cover_cnt': 0,
+        'label_cnt': 0,
     }
 
-    batch_idx = 0
-    start = time()
+    # Head-specific loss tracking
+    if use_detr:
+        results.update({
+            'angle_loss': 0,
+            'width_loss': 0,
+            'offset_loss': 0,
+            'conf_loss': 0,
+        })
+        criterion = DETRGraspLoss()
+    else:
+        results.update({
+            'multi_cls_loss': 0,
+            'offset_loss': 0,
+            'theta_loss': 0,
+            'losses': {},
+        })
 
-    # Initialize loss function
-    criterion = DETRGraspLoss()
+    # Multi-scale evaluation metrics
+    for scale_factor in eval_scale:
+        thre_dis = dis_criterion * scale_factor
+        thre_rot = rot_criterion * scale_factor
+        results[f'grasp_{scale_factor}'] = np.zeros((2, ))
+        results[f'trans_{thre_dis}'] = np.zeros((2, ))
+        results[f'rot_{thre_rot}'] = np.zeros((2, ))
+
+    valid_center_num, total_center_num = 0, 0
+    batch_idx = -1
 
     with torch.no_grad():
-        for batch_data in tqdm(val_data, desc='valid', ncols=80):
-            # Process data similar to training
-            idxs, rgbs, depths, ws, data_list, camera_list = batch_data
+        for batch_data in tqdm(val_data,
+                               desc='valid',
+                               ncols=80,
+                               disable=not is_main_process()):
+            batch_idx += 1
 
-            # Process local data
-            local_centers, local_patches, local_partialpcs, local_gtpcs, gg_labels, total_labels = process_local_data(
-                data_list,
-                args.group_num,
-                fixed_center_num,
-                mode='fps',
-                aug_theta=False,
-                aug_scale=False)
+            # Unpack data (format from GraspnetPointDataset)
+            idxs, rgbs, depths, grasppaths, gtdepths, fullpcs, cameras = batch_data
+            camera = cameras[0]
+            rgb = rgbs.cuda()
+            depth = depths.cuda()
+            gtdepth = gtdepths.cuda()
 
-            # Prepare patches
-            local_rgbs = local_patches[..., :3]
-            local_xys = local_patches[..., 5:]
+            # Get scene points
+            points, _, _ = val_data.dataset.helper.to_scene_points(
+                rgb, depth, include_rgb=False)
+            gtpcs, _, _ = val_data.dataset.helper.to_scene_points(
+                rgb, gtdepth, include_rgb=False)
+
+            # Get xyz maps
+            xyzs = val_data.dataset.helper.to_xyz_maps(
+                depth, vanilla=args.use_vanilla_coord)
+            gtxyzs = val_data.dataset.helper.to_xyz_maps(
+                gtdepth, vanilla=args.use_vanilla_coord)
+
+            # Prepare rgbd input
             if args.use_fullpc:
-                local_zs = local_patches[..., 4:5]
+                rgbd = torch.cat([rgb.squeeze(), gtxyzs.squeeze()], 0)
             else:
-                local_zs = local_patches[..., 3:4]
-            if not args.use_vanilla_coord:
-                local_xys *= local_zs
-            local_patches = torch.cat([local_rgbs, local_xys, local_zs], -1)
+                rgbd = torch.cat([rgb.squeeze(), xyzs.squeeze()], 0)
+
+            # Get labels
+            gg_ori_labels = get_ori_grasp_label(grasppaths)
+            all_grasp_labels = [np.load(gp) for gp in grasppaths]
+
+            # 2D prediction with anchornet
+            # Need to prepare anchor_data format
+            from dataset.pc_dataset_tools import data_process
+            anchor_data = (rgb, )  # Minimal format for compatibility
+            x = rgb.cuda()
+            pred_2d, _ = anchornet(x)
+
+            loc_map, cls_mask, theta_offset, depth_offset, width_offset = \
+                anchor_output_process(*pred_2d, sigma=args.sigma)
+
+            # Detect 2D grasp centers
+            rect_gg = sample_2d_centers(loc_map,
+                                        grid_size=fixed_grid_size,
+                                        center_num=fixed_center_num,
+                                        grasp_nms=fixed_grid_size)
+
+            if rect_gg.size == 0:
+                continue
+
+            # Segment local point clouds
+            rect_ggs = [rect_gg]
+            pc_group, valid_local_centers, _, _, _, _ = data_process(
+                gtpcs.cuda() if args.use_fullpc else points,
+                depth.cuda(),
+                rect_ggs,
+                args.center_num,
+                args.group_num, (args.input_w, args.input_h),
+                grasp_widths=np.full((len(rect_gg), ), 0.10),
+                is_training=False)
+            rect_gg = rect_ggs[0]
+
+            if pc_group.shape[0] == 0:
+                continue
+
+            # Extract local patches
+            centers_depth = valid_local_centers[
+                0][:, 2] if args.adaptive_patch else None
+            local_patches = extract_local_patches(
+                rgbd,
+                rect_gg.centers,
+                args.patch_size,
+                args.input_w,
+                args.input_h,
+                adaptive_patch=args.adaptive_patch,
+                anchor_w=0.10,
+                camera=camera,
+                centers_depth=centers_depth,
+                return_type='torch')
 
             # Normalize space
             if args.norm_space:
-                mask = (local_zs > 0)
-                patch_centers = local_centers[:, None, None].expand(
-                    -1, local_patches.shape[1], local_patches.shape[2], -1)
+                mask = (local_patches[..., -1:] > 0)
+                patch_centers = valid_local_centers[0][:, None, None].expand(
+                    -1, args.patch_size, args.patch_size, -1)
                 local_patches[..., 3:] -= mask * patch_centers
                 if args.use_vanilla_coord:
                     local_patches[..., 3] /= args.anchor_w / 1e3
                 else:
                     local_patches[..., 3:] /= args.anchor_w / 1e3
-
-            # Resize patches
-            if args.patch_size != 64:
-                local_patches = F.interpolate(
-                    local_patches.permute(0, 3, 1, 2),
-                    (args.patch_size, args.patch_size),
-                    mode='nearest').permute(0, 2, 3, 1)
 
             # Prepare point cloud input
             if args.use_fullpc:
@@ -164,35 +256,165 @@ def validate_detr(epoch, anchornet, localnet, val_data, args):
                 input_pcs = local_patches.view(len(local_patches), -1,
                                                6).contiguous()
             else:
-                input_pcs = local_partialpcs
+                input_pcs = local_partialpcs if 'local_partialpcs' in locals(
+                ) else pc_group
+
+            # Ensure input_pcs has 6 channels
+            if input_pcs.shape[-1] != 6:
+                if input_pcs.shape[-1] == 3:
+                    input_pcs = torch.cat([input_pcs, input_pcs], dim=-1)
+                elif input_pcs.shape[-1] < 6:
+                    repeat_factor = 6 // input_pcs.shape[-1] + 1
+                    input_pcs = input_pcs.repeat(1, 1, repeat_factor)[:, :, :6]
 
             # Forward pass
             predictions = localnet(local_patches, input_pcs)
 
-            # Filter predictions to only include DETR output keys
-            pred_dict = {
-                k: v
-                for k, v in predictions.items()
-                if k in ['angles', 'widths', 'offsets', 'confidences']
-            }
+            # Get grasp labels for centers
+            gg_labels, _ = get_center_group_label(valid_local_centers,
+                                                  all_grasp_labels,
+                                                  args.local_grasp_num,
+                                                  dis=args.alpha)
+            total_center_num += len(gg_labels)
+            for gg in gg_labels:
+                valid_center_num += len(gg) > 0
 
-            # Convert labels to DETR format
-            detr_targets = convert_grasp_labels_to_detr_targets(gg_labels,
-                                                                device='cuda')
+            if use_detr:
+                # DETR head: compute DETR loss
+                pred_dict = {
+                    k: v
+                    for k, v in predictions.items()
+                    if k in ['angles', 'widths', 'offsets', 'confidences']
+                }
+                detr_targets = convert_grasp_labels_to_detr_targets(
+                    gg_labels, device='cuda')
+                loss_dict = criterion(pred_dict, detr_targets)
 
-            # Compute loss
-            loss_dict = criterion(pred_dict, detr_targets)
+                for key in [
+                        'total_loss', 'angle_loss', 'width_loss', 'offset_loss',
+                        'conf_loss'
+                ]:
+                    if key in loss_dict:
+                        results[key] += loss_dict[key].item()
 
-            # Accumulate losses
-            for key in results:
-                if key in loss_dict:
-                    results[key] += loss_dict[key].item()
+                # For DETR, we need to convert predictions to 6D format for evaluation
+                # This is a simplified version - full implementation would decode DETR outputs
+                # TODO: Add full DETR to 6D grasp conversion for evaluation metrics
+            else:
+                # MLP head: compute anchor-based losses
+                # Extract predictions from model output
+                if args.patch_only:
+                    _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
+                        local_patches)
+                else:
+                    _, pred, offset, theta_cls, theta_offset, width_reg = localnet(
+                        pc_group, local_patches)
 
-            batch_idx += 1
+                # Compute theta loss
+                theta_lossd = compute_theta_width_loss(theta_cls,
+                                                       theta_offset,
+                                                       width_reg,
+                                                       gg_labels,
+                                                       anchor_w=args.anchor_w)
+                theta_loss = theta_lossd['loss']
+                theta_losses = theta_lossd['losses']
+
+                # Postprocess for 6D grasp detection
+                theta_cls_np = theta_cls.sigmoid().clip(
+                    eps, 1 - eps).detach().cpu().numpy()
+                theta_offset_np = theta_offset.clip(-0.5,
+                                                    0.5).detach().cpu().numpy()
+                width_reg_np = width_reg.detach().cpu().numpy()
+
+                from dataset.evaluation import get_thetas_widths
+                thetas, widths_6d = get_thetas_widths(theta_cls_np,
+                                                      theta_offset_np,
+                                                      width_reg_np,
+                                                      anchor_w=args.anchor_w,
+                                                      rotation_num=1)
+                thetas = thetas.squeeze()
+                widths_6d = widths_6d.squeeze()
+                grasp_info = torch.from_numpy(thetas)[:, None].cuda()
+
+                # Get 6D grasp
+                rect_gg.thetas = thetas
+                pred_grasp, pred_6d_gg = detect_6d_grasp_multi(
+                    camera,
+                    thetas,
+                    widths_6d,
+                    pred,
+                    offset,
+                    valid_local_centers,
+                    anchors,
+                    alpha=args.alpha,
+                    k=args.local_k)
+                pred_grasp = torch.from_numpy(pred_grasp).to(
+                    device='cuda', dtype=torch.float32)
+
+                # Compute classification losses
+                multi_cls_loss, offset_loss = compute_multicls_loss(pred,
+                                                                    offset,
+                                                                    gg_labels,
+                                                                    grasp_info,
+                                                                    anchors,
+                                                                    args=args)
+
+                # Collision detection
+                points_sq = points.squeeze()
+                if args.collision_detect:
+                    pred_gg, valid_mask = collision_detect(points_sq,
+                                                           pred_6d_gg,
+                                                           mode='graspnet')
+                    pred_grasp = pred_grasp[valid_mask]
+                else:
+                    pred_gg = pred_6d_gg
+
+                _, gt_valid_mask = collision_detect(fullpcs.cuda().squeeze(),
+                                                    pred_gg,
+                                                    mode='graspnet')
+                pred_grasp_no_colli = pred_grasp[gt_valid_mask]
+
+                # Multi-scale evaluation
+                for scale_factor in eval_scale:
+                    thre_dis = dis_criterion * scale_factor
+                    thre_rot = rot_criterion * scale_factor
+                    r_g, r_d, r_r = calculate_6d_match(pred_grasp,
+                                                       gg_ori_labels,
+                                                       threshold_dis=thre_dis,
+                                                       threshold_rot=thre_rot)
+                    results[f'grasp_{scale_factor}'] += r_g
+                    results[f'trans_{thre_dis}'] += r_d
+                    results[f'rot_{thre_rot}'] += r_r
+
+                # Coverage
+                from dataset.evaluation import calculate_coverage
+                cover_cnt = calculate_coverage(pred_grasp_no_colli,
+                                               gg_ori_labels)
+                results['cover_cnt'] += cover_cnt
+                results['label_cnt'] += len(gg_ori_labels)
+
+                # Loss accumulation
+                loss = theta_loss + multi_cls_loss + offset_loss
+                results['loss'] += loss.item()
+                results['total_loss'] += loss.item()
+                results['theta_loss'] += theta_loss.item()
+                results['multi_cls_loss'] += multi_cls_loss.item()
+                results['offset_loss'] += offset_loss.item()
+                for ln, l in theta_losses.items():
+                    if ln not in results['losses']:
+                        results['losses'][ln] = 0
+                    results['losses'][ln] += l.item()
+
+    # Final statistics
+    if total_center_num > 0:
+        logging.info(
+            f'valid center == {valid_center_num / total_center_num:.2f}')
 
     # Average results
-    for key in results:
-        results[key] /= batch_idx
+    for key in list(results.keys()):
+        if isinstance(results[key],
+                      (int, float)) and key not in ['cover_cnt', 'label_cnt']:
+            results[key] /= max(batch_idx, 1)
 
     return results
 
@@ -582,10 +804,11 @@ def run():
             logging.info(f'  Offset Loss: {train_results["offset_loss"]:.4f}')
             logging.info(f'  Conf Loss: {train_results["conf_loss"]:.4f}')
 
-        # Validate (skip for now due to data format differences)
-        # val_results = validate_detr(epoch, anchornet, localnet, val_data, args)
-        # if is_main_process():
-        #     logging.info(f'Val Loss: {val_results["total_loss"]:.4f}')
+        # Validate
+        val_results = validate_unified(epoch, anchornet, localnet, val_data,
+                                       anchors, args)
+        if is_main_process():
+            logging.info(f'Val Loss: {val_results["total_loss"]:.4f}')
 
         # Save checkpoint (same logic as train.py)
         if is_main_process():
