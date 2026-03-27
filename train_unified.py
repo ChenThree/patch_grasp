@@ -161,7 +161,7 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
             batch_idx += 1
 
             # Unpack data (format from GraspnetPointDataset)
-            idxs, rgbs, depths, grasppaths, gtdepths, fullpcs, cameras = batch_data
+            anchor_data, rgbs, depths, grasppaths, gtdepths, fullpcs, cameras = batch_data
             camera = cameras[0]
             rgb = rgbs.cuda()
             depth = depths.cuda()
@@ -179,22 +179,21 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
             gtxyzs = val_data.dataset.helper.to_xyz_maps(
                 gtdepth, vanilla=args.use_vanilla_coord)
 
-            # Prepare rgbd input
+            # Prepare rgbd for local patch extraction (like train.py)
             if args.use_fullpc:
-                rgbd = torch.cat([rgb.squeeze(), gtxyzs.squeeze()], 0)
+                rgbd = torch.cat([rgb.squeeze(), gtxyzs.squeeze()], 0).float()
             else:
-                rgbd = torch.cat([rgb.squeeze(), xyzs.squeeze()], 0)
+                rgbd = torch.cat([rgb.squeeze(), xyzs.squeeze()], 0).float()
+
+            # 2D prediction with anchornet (use anchor_data like train.py)
+            from dataset.pc_dataset_tools import data_process
+            x, _, _, _, _ = anchor_data
+            x = x.cuda()
+            pred_2d, _ = anchornet(x)
 
             # Get labels
             gg_ori_labels = get_ori_grasp_label(grasppaths)
             all_grasp_labels = [np.load(gp) for gp in grasppaths]
-
-            # 2D prediction with anchornet
-            # Need to prepare anchor_data format
-            from dataset.pc_dataset_tools import data_process
-            anchor_data = (rgb, )  # Minimal format for compatibility
-            x = rgb.cuda()
-            pred_2d, _ = anchornet(x)
 
             loc_map, cls_mask, theta_offset, depth_offset, width_offset = \
                 anchor_output_process(*pred_2d, sigma=args.sigma)
@@ -650,7 +649,7 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
                 results[key] += loss_dict[key].item()
 
         # Logging (aligned with train.py format)
-        log_batch_cnt = max(1, 50 // args.batch_size)
+        log_batch_cnt = max(1, 200 // args.batch_size)
         if batch_idx > 0 and batch_idx % log_batch_cnt == 0:
             if is_main_process():
                 print('\n')

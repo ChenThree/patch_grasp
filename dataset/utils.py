@@ -345,25 +345,26 @@ def extract_local_patches(rgbd,
 
     # Handle input shape - match original implementation naming
     # Original: _, w, h = rgbd.shape where w=H, h=W (confusing naming)
+    rgbd = rgbd.float()  # Ensure float32
     if rgbd.dim() == 3:
         rgbd = rgbd.unsqueeze(0)
     _, C, H, W = rgbd.shape
     # Match original variable naming: w=H (height), h=W (width)
     w, h = H, W
 
-    # Convert centers to tensor
+    # Convert centers to tensor (always ensure float32)
     if not torch.is_tensor(centers):
         centers = torch.from_numpy(centers).float().to(device)
     else:
-        centers = centers.to(device)
+        centers = centers.float().to(device)
 
     # Create standard grid
     x = torch.linspace(0, 1, patch_size, device=device, dtype=torch.float32)
-    grid_x, grid_y = torch.meshgrid(x, x)
+    grid_x, grid_y = torch.meshgrid(x, x, indexing='ij')
     grid_idxs = torch.stack([grid_x, grid_y], -1) - 0.5  # centering
 
     # Calculate ratio - match original: ratio = w / input_w
-    ratio = w / input_w
+    ratio = float(w) / float(input_w)
     centers_t = ratio * centers
 
     # Expand grid
@@ -379,8 +380,8 @@ def extract_local_patches(rgbd,
                 centers_depth = torch.from_numpy(centers_depth).float().to(
                     device)
             else:
-                centers_depth = centers_depth.to(device)
-            radius = radius * 2 * fx / centers_depth
+                centers_depth = centers_depth.float().to(device)
+            radius = radius.float() * 2 * float(fx) / centers_depth
         grid_idxs = grid_idxs * radius[:, None, None, None]
     else:
         grid_idxs = grid_idxs * patch_size * ratio
@@ -389,7 +390,9 @@ def extract_local_patches(rgbd,
     grid_idxs = grid_idxs + torch.flip(centers_t[:, None, None], [-1])
 
     # Normalize to [-1, 1] - match original: (h-1, w-1)
-    grid_idxs = grid_idxs / torch.FloatTensor([h - 1, w - 1]).to(device) * 2 - 1
+    grid_idxs = grid_idxs / torch.tensor(
+        [float(h - 1), float(w - 1)], dtype=torch.float32,
+        device=device) * 2 - 1
 
     # Sample
     local_patches = F.grid_sample(rgbd.expand(len(centers_t), -1, -1, -1),
