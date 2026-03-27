@@ -36,7 +36,7 @@ CHECKPOINT=''
 # ========================================
 EPOCHS=10
 SCENE_L=0
-SCENE_R=20
+SCENE_R=1
 SAVE_FREQ=1
 SCENE_INTERVAL=1
 VIEW_INTERVAL=1
