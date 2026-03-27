@@ -227,9 +227,9 @@ python train_detr.py \
 修改模型创建部分：
 
 ```python
-from models.graspnet import PatchMultiGraspNet
+from models.unified_graspnet import UnifiedPatchMultiGraspNet
 
-localnet = PatchMultiGraspNet(
+localnet = UnifiedPatchMultiGraspNet(
     k_cls=args.anchor_num**2,
     theta_k_cls=args.theta_k_cls,
     feat_dim=args.embed_dim,
@@ -288,10 +288,10 @@ warmup_scheduler = warmup_lr_scheduler(optimizer, warmup_iters=1000, warmup_fact
 ### DETR 验证和测试
 
 ```python
-from models.graspnet import PatchMultiGraspNet
+from models.unified_graspnet import UnifiedPatchMultiGraspNet
 
 # 加载模型
-model = PatchMultiGraspNet(
+model = UnifiedPatchMultiGraspNet(
     k_cls=49,
     feat_dim=256,
     use_detr_head=True

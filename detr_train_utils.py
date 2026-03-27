@@ -157,7 +157,7 @@ class DETRTrainer:
         """Initialize DETR trainer.
 
         Args:
-            model: PatchMultiGraspNet with use_detr_head=True
+            model: UnifiedPatchMultiGraspNet with use_detr_head=True
             criterion: Optional custom loss criterion
             device: Device for computation
         """
@@ -263,14 +263,14 @@ def test_detr_training_utils():
     # Test 4: DETRTrainer
     print('\n4. Testing DETRTrainer...')
 
-    from models.graspnet import PatchMultiGraspNet
+    from models.unified_graspnet import UnifiedPatchMultiGraspNet
 
-    model = PatchMultiGraspNet(k_cls=49,
-                               theta_k_cls=6,
-                               feat_dim=256,
-                               geometry_encoder='pointmlp',
-                               fusion_type='hyper_gmlp',
-                               use_detr_head=True).to(device).eval()
+    model = UnifiedPatchMultiGraspNet(k_cls=49,
+                                      theta_k_cls=6,
+                                      feat_dim=256,
+                                      geometry_encoder='pointmlp',
+                                      fusion_type='hyper_gmlp',
+                                      use_detr_head=True).to(device).eval()
 
     trainer = DETRTrainer(model)
 

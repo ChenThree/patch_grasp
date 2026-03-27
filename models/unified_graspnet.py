@@ -1,4 +1,4 @@
-"""Patch Multi-Grasp Net.
+"""Unified Patch Multi-Grasp Net.
 
 Supports flexible switching between:
 - Geometry encoders: PointMLP, SE(3)-VN, SE(3)-Transformer
@@ -101,8 +101,8 @@ class PointMLPGeometryEncoder(nn.Module):
         return feats
 
 
-class GraspHead(nn.Module):
-    """Grasp Prediction Head.
+class UnifiedGraspHead(nn.Module):
+    """Unified Grasp Prediction Head.
 
     Predicts grasp parameters from fused features:
     - theta_cls: Angle classification
@@ -234,8 +234,8 @@ class ResMLP(nn.Module):
         return F.relu(x1 + self.net(x2), inplace=True)
 
 
-class PatchMultiGraspNet(nn.Module):
-    """Patch Multi-Grasp Net.
+class UnifiedPatchMultiGraspNet(nn.Module):
+    """Unified Patch Multi-Grasp Net.
 
     Flexible architecture supporting:
     - Multiple geometry encoders (PointMLP, SE3-VN, SE3-Trans)
@@ -286,7 +286,7 @@ class PatchMultiGraspNet(nn.Module):
         if fusion_type not in self.FUSION_TYPES:
             raise ValueError(f'fusion_type must be one of {self.FUSION_TYPES}')
 
-        logging.info(f'Initializing PatchMultiGraspNet:')
+        logging.info(f'Initializing UnifiedPatchMultiGraspNet:')
         logging.info(f'  Geometry encoder: {geometry_encoder}')
         logging.info(f'  Fusion type: {fusion_type}')
         logging.info(f'  Feature dim: {feat_dim}')
@@ -370,11 +370,11 @@ class PatchMultiGraspNet(nn.Module):
                                                  num_decoder_layers=3)
         else:
             # Traditional MLP head
-            self.grasp_head = GraspHead(feat_dim=feat_dim,
-                                        k_cls=k_cls,
-                                        theta_k_cls=theta_k_cls,
-                                        dropout_p=dropout_p,
-                                        use_info=use_info)
+            self.grasp_head = UnifiedGraspHead(feat_dim=feat_dim,
+                                               k_cls=k_cls,
+                                               theta_k_cls=theta_k_cls,
+                                               dropout_p=dropout_p,
+                                               use_info=use_info)
 
         self._init_weights()
 
@@ -450,9 +450,9 @@ class PatchMultiGraspNet(nn.Module):
         return predictions
 
 
-def test_graspnet():
-    """Unit test for PatchMultiGraspNet."""
-    print('Testing PatchMultiGraspNet...')
+def test_unified_graspnet():
+    """Unit test for UnifiedPatchMultiGraspNet."""
+    print('Testing UnifiedPatchMultiGraspNet...')
 
     # Check CUDA
     if not torch.cuda.is_available():
@@ -480,10 +480,10 @@ def test_graspnet():
     for config in configs:
         print(f'\nTesting: {config}')
 
-        model = PatchMultiGraspNet(k_cls=49,
-                                   theta_k_cls=6,
-                                   feat_dim=256,
-                                   **config).to(device).eval()
+        model = UnifiedPatchMultiGraspNet(k_cls=49,
+                                          theta_k_cls=6,
+                                          feat_dim=256,
+                                          **config).to(device).eval()
 
         # Dummy input on GPU
         patches = torch.randn(2, 64, 64, 6, device=device)
@@ -525,4 +525,4 @@ def test_graspnet():
 
 
 if __name__ == '__main__':
-    test_graspnet()
+    test_unified_graspnet()

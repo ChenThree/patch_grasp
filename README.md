@@ -148,7 +148,7 @@ models/
 ├── pointpn.py                    # Point-PN implementation
 ├── localgraspnet.py              # PointMultiGraspNet (supports pointmlp/pointpn/pointnn)
 ├── localgraspnet_nn.py           # PointNNMultiGraspNet with prototype soft regression
-├── graspnet.py                   # Architecture with DETR support
+├── unified_graspnet.py           # Unified architecture with DETR support
 ├── detr_head.py                  # DETR grasp prediction head
 └── fusion_modules.py             # Multi-modal fusion (Hyper-gMLP, Perceiver, Gated)
 
