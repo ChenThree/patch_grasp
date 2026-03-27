@@ -199,8 +199,8 @@ class GraspDataset:
         :param anchor_z: Anchor z
         :return: Training data
         """
-        x_size = self.output_size[0] // ratio
-        y_size = self.output_size[1] // ratio
+        x_size = int(self.output_size[0] // ratio)
+        y_size = int(self.output_size[1] // ratio)
         map_shape = (anchor_k, x_size, y_size)
         cls_mask_map = np.zeros(map_shape)
         theta_offset_map = np.zeros(map_shape)
@@ -253,7 +253,7 @@ class GraspDataset:
             else:
                 # get center and width from rect_points (maybe rotate or zoom)
                 center = points.mean(0).astype(np.int32)
-                u, v = center // ratio
+                u, v = int(center[0] // ratio), int(center[1] // ratio)
                 if u < 0 or v < 0 or u >= x_size or v >= y_size:
                     continue
                 # cal depth offset from original depth
