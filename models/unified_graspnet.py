@@ -296,18 +296,21 @@ class UnifiedPatchMultiGraspNet(nn.Module):
             logging.info(f'    DETR queries: {detr_num_queries}')
             logging.info(f'    DETR group size: {detr_group_size}')
 
-        # Visual Stream: CoordResNet
-        self.visual_encoder = CoordResNet(
-            block=BasicBlock,
-            in_dim=6,
-            num_planes=[feat_dim // 4, feat_dim // 2, feat_dim, feat_dim],
-            num_blocks=[2, 2, 2, 2],
-            dedifferential=True,
-            gated=True)
-
-        # Geometry Stream
+        # Feature dimensions
         vis_dims = [feat_dim // 4, feat_dim // 2, feat_dim, feat_dim]
 
+        # Visual Stream: CoordResNet (only needed for visual or fusion modes)
+        if geometry_encoder == 'coordresnet' or fusion_type != 'none':
+            self.visual_encoder = CoordResNet(block=BasicBlock,
+                                              in_dim=6,
+                                              num_planes=vis_dims,
+                                              num_blocks=[2, 2, 2, 2],
+                                              dedifferential=True,
+                                              gated=True)
+        else:
+            self.visual_encoder = None
+
+        # Geometry Stream (only needed for non-coordresnet or fusion modes)
         if geometry_encoder == 'pointmlp':
             self.geometry_encoder = PointMLPGeometryEncoder(
                 in_dim=6,
@@ -316,6 +319,11 @@ class UnifiedPatchMultiGraspNet(nn.Module):
                 num_stages=4,
                 target_dims=vis_dims  # Match visual dims
             )
+        elif geometry_encoder == 'coordresnet':
+            # coordresnet mode: visual-only, no geometry encoder needed
+            logging.info(
+                "  'coordresnet' uses visual-only mode (no geometry encoder)")
+            self.geometry_encoder = None
         elif geometry_encoder == 'se3_vn':
             # Placeholder - will be implemented in se3_encoder.py
             raise NotImplementedError(
@@ -324,17 +332,6 @@ class UnifiedPatchMultiGraspNet(nn.Module):
             # Placeholder - will be implemented in se3_encoder.py
             raise NotImplementedError(
                 "SE3-Transformer encoder not yet implemented. Use 'pointmlp' for now."
-            )
-        elif geometry_encoder == 'coordresnet':
-            # coordresnet mode uses PointMLP for geometry encoding
-            logging.info(
-                "  'coordresnet' maps to PointMLP for geometry encoding")
-            self.geometry_encoder = PointMLPGeometryEncoder(
-                in_dim=6,
-                num_points=num_points,
-                embed_dim=embed_dim,
-                num_stages=4,
-                target_dims=vis_dims  # Match visual dims
             )
 
         # Fusion Module
@@ -415,6 +412,8 @@ class UnifiedPatchMultiGraspNet(nn.Module):
                 visual_feats = geom_feats
         else:
             # Fusion mode: compute both
+            assert self.visual_encoder is not None and self.geometry_encoder is not None, \
+                'Fusion mode requires both visual and geometry encoders'
             # Visual features (multi-scale)
             patches = patches.permute(0, 3, 1, 2).contiguous()
             visual_feats = self.visual_encoder(patches)  # List[Tensor]
