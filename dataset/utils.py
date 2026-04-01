@@ -344,13 +344,10 @@ def extract_local_patches(rgbd,
     device = rgbd.device if torch.is_tensor(rgbd) else 'cuda'
 
     # Handle input shape - match original implementation naming
-    # Original: _, w, h = rgbd.shape where w=H, h=W (confusing naming)
     rgbd = rgbd.float()  # Ensure float32
     if rgbd.dim() == 3:
         rgbd = rgbd.unsqueeze(0)
-    _, C, H, W = rgbd.shape
-    # Match original variable naming: w=H (height), h=W (width)
-    w, h = H, W
+    _, _, w, h = rgbd.shape
 
     # Convert centers to tensor (always ensure float32)
     if not torch.is_tensor(centers):
@@ -401,7 +398,7 @@ def extract_local_patches(rgbd,
                                   align_corners=False)
 
     # Permute: [N, C, S, S] -> [N, S, S, C]
-    local_patches = local_patches.permute(0, 2, 3, 1).contiguous()
+    local_patches = local_patches.permute(0, 3, 2, 1).contiguous()
 
     if return_type == 'numpy':
         local_patches = local_patches.cpu().numpy()

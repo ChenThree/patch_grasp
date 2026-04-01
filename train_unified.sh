@@ -10,7 +10,7 @@ export NCCL_SOCKET_IFNAME=lo
 # ========================================
 # Configuration
 # ========================================
-DESCRIPTION='coordresnet_detr_realsense'
+DESCRIPTION='coordresnet_realsense'
 CAMERA='realsense'
 GPUS=0
 
@@ -36,13 +36,13 @@ CHECKPOINT=''
 # ========================================
 EPOCHS=10
 SCENE_L=0
-SCENE_R=1
+SCENE_R=20
 SAVE_FREQ=1
 SCENE_INTERVAL=1
 VIEW_INTERVAL=1
-BATCH_SIZE=4
+BATCH_SIZE=2
 CENTER_NUM=128
-STEP_CNT=2
+STEP_CNT=4
 LR=3e-3
 GROUP_NUM=512
 ANCHOR_NUM=7
@@ -71,7 +71,7 @@ FUSION_TYPE='none'  # 'none' for single-stream, or 'hyper_gmlp'/'perceiver'/'gat
 # ========================================
 # DETR Configuration
 # ========================================
-USE_DETR=true
+USE_DETR=false
 DETR_NUM_QUERIES=32
 DETR_GROUP_SIZE=4
 WEIGHT_DECAY=1e-4
