@@ -14,13 +14,18 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import torch.optim as optim
-from thop import clever_format, profile
 from tqdm import tqdm
+
+try:
+    from thop import clever_format, profile
+except ImportError:
+    clever_format = None
+    profile = None
 
 from dataset.config import camera as default_camera
 from dataset.evaluation import (anchor_output_process, calculate_6d_match,
-                                collision_detect, detect_6d_grasp_multi,
-                                sample_2d_centers)
+                                collision_detect, detect_6d_grasp_detr,
+                                detect_6d_grasp_multi, sample_2d_centers)
 from dataset.graspnet_dataset import GraspnetPointDataset, PartGraspDataset
 from dataset.pc_dataset_tools import (data_process, get_center_group_label,
                                       get_ori_grasp_label, process_local_data)
@@ -39,41 +44,74 @@ rot_criterion = 0.25
 eps = 1e-6
 
 
-def convert_grasp_labels_to_detr_targets(gg_labels, device='cuda'):
-    """Convert GraspGroup labels to DETR target format.
+def convert_grasp_labels_to_detr_targets(gg_labels,
+                                         anchor_w=60.0,
+                                         device='cuda'):
+    """Convert local grasp labels to DETR target format.
 
-    Args:
-        gg_labels: List of grasp arrays, each (N, 9) with columns:
-            [x, y, z, theta, gamma, beta, width, score, collision]
+    Local labels follow the contract from `get_center_group_label(...)`:
+        [x, y, z, theta, gamma, beta, width_2d, score, width_6d]
 
-    Returns:
-        List[dict]: DETR format targets with 'angles', 'widths', 'offsets'
+    - Offsets are relative to the local center, in meters
+    - Width supervision should match the MLP branch and use width_6d
+    - Angles are supervised directly in radians
     """
     targets = []
     for gg in gg_labels:
         if len(gg) == 0:
             targets.append({
                 'angles': torch.zeros(0, 1, device=device),
+                'gammas': torch.zeros(0, 1, device=device),
+                'betas': torch.zeros(0, 1, device=device),
                 'widths': torch.zeros(0, 1, device=device),
                 'offsets': torch.zeros(0, 3, device=device)
             })
             continue
 
-        # Convert to tensor if needed
         if not isinstance(gg, torch.Tensor):
             gg = torch.from_numpy(gg).to(device)
         else:
             gg = gg.to(device)
 
-        # Extract components
-        # theta is at index 3, width at index 6, offsets (x,y,z) at indices 0,1,2
+        widths_raw = torch.clamp(gg[:, 8:9], min=1e-6)
+        widths_log = torch.log(widths_raw * 1000.0 / anchor_w)
+
         targets.append({
-            'angles': gg[:, 3:4],  # (N, 1)
-            'widths': gg[:, 6:7],  # (N, 1)
-            'offsets': gg[:, :3]  # (N, 3)
+            'angles': gg[:, 3:4],
+            'gammas': gg[:, 4:5],
+            'betas': gg[:, 5:6],
+            'widths': widths_log,
+            'offsets': gg[:, :3]
         })
 
     return targets
+
+
+def get_detr_num_candidates(model):
+    """Infer DETR candidate count from the grasp head when available."""
+    module = model.module if hasattr(model, 'module') else model
+    grasp_head = getattr(module, 'grasp_head', None)
+    return getattr(grasp_head, 'total_candidates', None)
+
+
+def build_detr_criterion(model=None):
+    """Create DETR loss with the actual candidate count when possible."""
+    return DETRGraspLoss(num_candidates=get_detr_num_candidates(model))
+
+
+def select_detr_topk_predictions(pred_dict, topk):
+    """Select top-k DETR candidates for each local center by confidence."""
+    confidences = pred_dict['confidences'].squeeze(-1)
+    topk = min(max(int(topk), 1), confidences.size(1))
+    scores, indices = torch.topk(confidences, topk, dim=1)
+
+    gathered = {'confidences': scores.unsqueeze(-1)}
+    for key, value in pred_dict.items():
+        if key == 'confidences':
+            continue
+        gather_index = indices.unsqueeze(-1).expand(-1, -1, value.size(-1))
+        gathered[key] = torch.gather(value, 1, gather_index)
+    return gathered
 
 
 def collate_fn(data):
@@ -129,11 +167,13 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
     if use_detr:
         results.update({
             'angle_loss': 0,
+            'gamma_loss': 0,
+            'beta_loss': 0,
             'width_loss': 0,
             'offset_loss': 0,
             'conf_loss': 0,
         })
-        criterion = DETRGraspLoss()
+        criterion = build_detr_criterion(localnet)
     else:
         results.update({
             'multi_cls_loss': 0,
@@ -282,66 +322,54 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
                 # DETR head: compute DETR loss
                 pred_dict = {
                     k: v
-                    for k, v in predictions.items()
-                    if k in ['angles', 'widths', 'offsets', 'confidences']
+                    for k, v in predictions.items() if k in [
+                        'angles', 'gammas', 'betas', 'widths', 'offsets',
+                        'confidences'
+                    ]
                 }
-                detr_targets = convert_grasp_labels_to_detr_targets(
-                    gg_labels, device='cuda')
-                loss_dict = criterion(pred_dict, detr_targets)
+                loss_dict = criterion(
+                    pred_dict,
+                    convert_grasp_labels_to_detr_targets(gg_labels,
+                                                         anchor_w=args.anchor_w,
+                                                         device='cuda'))
 
                 for key in [
-                        'total_loss', 'angle_loss', 'width_loss', 'offset_loss',
-                        'conf_loss'
+                        'total_loss', 'angle_loss', 'gamma_loss', 'beta_loss',
+                        'width_loss', 'offset_loss', 'conf_loss'
                 ]:
                     if key in loss_dict:
                         results[key] += loss_dict[key].item()
 
-                # Convert DETR predictions to 6D grasp format for evaluation
-                # Use top-k selection instead of threshold for evaluation
-                B = pred_dict['confidences'].size(0)
+                selected_preds = select_detr_topk_predictions(
+                    pred_dict, args.local_k)
+                pred_grasp, pred_6d_gg = detect_6d_grasp_detr(
+                    selected_preds['angles'],
+                    selected_preds['gammas'],
+                    selected_preds['betas'],
+                    selected_preds['widths'],
+                    selected_preds['offsets'],
+                    selected_preds['confidences'],
+                    valid_local_centers,
+                    anchor_w=args.anchor_w,
+                    alpha=args.alpha)
 
-                all_pred_grasps = []
-                for b in range(B):
-                    confs = pred_dict['confidences'][b].squeeze(-1)
-                    # Select top-k predictions (up to 10 per center)
-                    k = min(10, confs.numel())
-                    top_k_vals, top_k_idx = torch.topk(confs, k)
+                if len(pred_grasp) > 0:
+                    pred_grasp = torch.from_numpy(pred_grasp).to(
+                        device='cuda', dtype=torch.float32)
 
-                    if top_k_idx.numel() > 0:
-                        angles_b = pred_dict['angles'][b][top_k_idx]
-                        widths_b = pred_dict['widths'][b][top_k_idx]
-                        offsets_b = pred_dict['offsets'][b][top_k_idx]
-                        confs_b = confs[top_k_idx]
-
-                        # Get center for this sample
-                        if len(valid_local_centers[0]) > b:
-                            center_b = valid_local_centers[0][b]
-                        else:
-                            center_b = valid_local_centers[0][0]
-
-                        # Build 6D grasps: [x, y, z, theta, gamma, beta, width, score, collision]
-                        for i in range(angles_b.size(0)):
-                            pos = center_b[:3] + offsets_b[i]
-                            grasp = torch.tensor([
-                                pos[0].item(), pos[1].item(), pos[2].item(),
-                                angles_b[i, 0].item(), 0.0, 0.0,
-                                widths_b[i, 0].item(), confs_b[i].item(), 0.0
-                            ],
-                                                 device='cuda')
-                            all_pred_grasps.append(grasp)
-
-                if len(all_pred_grasps) > 0:
-                    pred_grasp = torch.stack(all_pred_grasps)
-
-                    # Collision detection on predicted grasps
                     points_sq = points.squeeze()
                     if args.collision_detect:
-                        _, valid_mask = collision_detect(points_sq,
-                                                         pred_grasp,
-                                                         mode='graspnet')
+                        pred_gg, valid_mask = collision_detect(points_sq,
+                                                               pred_6d_gg,
+                                                               mode='graspnet')
                         pred_grasp = pred_grasp[valid_mask]
+                    else:
+                        pred_gg = pred_6d_gg
 
-                    # Multi-scale evaluation
+                    _, gt_valid_mask = collision_detect(
+                        fullpcs.cuda().squeeze(), pred_gg, mode='graspnet')
+                    pred_grasp_no_colli = pred_grasp[gt_valid_mask]
+
                     for scale_factor in eval_scale:
                         thre_dis = dis_criterion * scale_factor
                         thre_rot = rot_criterion * scale_factor
@@ -354,19 +382,14 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
                         results[f'trans_{thre_dis}'] += r_d
                         results[f'rot_{thre_rot}'] += r_r
 
-                    # Coverage
                     from dataset.evaluation import calculate_coverage
-                    cover_cnt = calculate_coverage(pred_grasp, gg_ori_labels)
+                    cover_cnt = calculate_coverage(pred_grasp_no_colli,
+                                                   gg_ori_labels)
                     results['cover_cnt'] += cover_cnt
                     results['label_cnt'] += len(gg_ori_labels)
-
-                    # Loss is already accumulated above
                     results['loss'] += loss_dict['total_loss'].item()
                 else:
-                    # No grasps detected - log warning for debugging
-                    logging.warning(
-                        'No DETR grasps detected (top-k selection returned empty)'
-                    )
+                    logging.warning('No DETR grasps detected after 6D decoding')
             else:
                 # MLP head: compute anchor-based losses
                 # Extract predictions from model output (dict format)
@@ -505,6 +528,8 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
         results = {
             'total_loss': 0,
             'angle_loss': 0,
+            'gamma_loss': 0,
+            'beta_loss': 0,
             'width_loss': 0,
             'offset_loss': 0,
             'conf_loss': 0,
@@ -534,7 +559,7 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
     optimizer.zero_grad()
 
     # Initialize loss function (only for DETR head)
-    criterion = DETRGraspLoss()
+    criterion = build_detr_criterion(localnet)
 
     # For anchor shift (only used with MLP head)
     cur_labels = torch.zeros((0, 9), dtype=torch.float32, device='cuda')
@@ -622,12 +647,16 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
             # DETR head: compute DETR loss
             pred_dict = {
                 k: v
-                for k, v in predictions.items()
-                if k in ['angles', 'widths', 'offsets', 'confidences']
+                for k, v in predictions.items() if k in [
+                    'angles', 'gammas', 'betas', 'widths', 'offsets',
+                    'confidences'
+                ]
             }
-            detr_targets = convert_grasp_labels_to_detr_targets(gg_labels,
-                                                                device='cuda')
-            loss_dict = criterion(pred_dict, detr_targets)
+            loss_dict = criterion(
+                pred_dict,
+                convert_grasp_labels_to_detr_targets(gg_labels,
+                                                     anchor_w=args.anchor_w,
+                                                     device='cuda'))
             loss = loss_dict['total_loss']
         else:
             # MLP head: compute anchor-based losses
@@ -731,6 +760,12 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
                 if use_detr:
                     logging.info(
                         f'angle_loss: {sum_losses["angle_loss"] / log_batch_cnt:.4f}'
+                    )
+                    logging.info(
+                        f'gamma_loss: {sum_losses["gamma_loss"] / log_batch_cnt:.4f}'
+                    )
+                    logging.info(
+                        f'beta_loss: {sum_losses["beta_loss"] / log_batch_cnt:.4f}'
                     )
                     logging.info(
                         f'width_loss: {sum_losses["width_loss"] / log_batch_cnt:.4f}'
@@ -883,19 +918,23 @@ def run():
                                          detr_num_queries=args.detr_num_queries,
                                          detr_group_size=args.detr_group_size)
 
-    # Profile model
+    # Profile model when THOP is available
     if is_main_process():
-        x_patches = torch.randn((48, 64, 64, 6), device='cuda')
-        x_points = torch.randn((48, 512, 6), device='cuda')
-        macs, params = clever_format(
-            profile(localnet.cuda(), inputs=(x_patches, x_points)), '%.3f')
-        logging.info(f'MACs: {macs}, Parameters: {params}')
+        if profile is not None and clever_format is not None:
+            x_patches = torch.randn((48, 64, 64, 6), device='cuda')
+            x_points = torch.randn((48, 512, 6), device='cuda')
+            macs, params = clever_format(
+                profile(localnet.cuda(), inputs=(x_patches, x_points)), '%.3f')
+            logging.info(f'MACs: {macs}, Parameters: {params}')
 
-    # Clean up THOP hooks to avoid issues during training
-    for module in localnet.modules():
-        module._forward_pre_hooks.clear()
-        module._forward_hooks.clear()
-        module._backward_hooks.clear()
+            # Clean up THOP hooks to avoid issues during training
+            for module in localnet.modules():
+                module._forward_pre_hooks.clear()
+                module._forward_hooks.clear()
+                module._backward_hooks.clear()
+        else:
+            logging.warning(
+                'thop is not installed; skip MACs/parameters profiling.')
 
     localnet_params = sum(p.numel() for p in localnet.parameters()
                           if p.requires_grad)
@@ -1011,6 +1050,10 @@ def run():
             if use_detr:
                 tb.add_scalar('train_loss/angle_loss',
                               train_results['angle_loss'], epoch)
+                tb.add_scalar('train_loss/gamma_loss',
+                              train_results['gamma_loss'], epoch)
+                tb.add_scalar('train_loss/beta_loss',
+                              train_results['beta_loss'], epoch)
                 tb.add_scalar('train_loss/width_loss',
                               train_results['width_loss'], epoch)
                 tb.add_scalar('train_loss/offset_loss',
@@ -1018,6 +1061,8 @@ def run():
                 tb.add_scalar('train_loss/conf_loss',
                               train_results['conf_loss'], epoch)
                 logging.info(f'  Angle Loss: {train_results["angle_loss"]:.4f}')
+                logging.info(f'  Gamma Loss: {train_results["gamma_loss"]:.4f}')
+                logging.info(f'  Beta Loss: {train_results["beta_loss"]:.4f}')
                 logging.info(f'  Width Loss: {train_results["width_loss"]:.4f}')
                 logging.info(
                     f'  Offset Loss: {train_results["offset_loss"]:.4f}')

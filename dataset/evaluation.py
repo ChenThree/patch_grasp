@@ -353,6 +353,81 @@ def detect_6d_grasp_multi(camera,
     return pred_grasp, pred_6d_gg
 
 
+def detect_6d_grasp_detr(thetas,
+                         gammas,
+                         betas,
+                         widths,
+                         offsets,
+                         scores,
+                         valid_center_list: List,
+                         anchor_w,
+                         alpha=0.02,
+                         max_gamma=np.pi / 3):
+    """Decode DETR predictions into the same 6D grasp representation as MLP.
+
+    Args:
+        thetas, gammas, betas: (center_num, k, 1) or compatible tensors
+        widths: Predicted log widths `log(width_mm / anchor_w)`
+        offsets: Relative xyz offsets in meters, shape (center_num, k, 3)
+        scores: Confidence scores, shape (center_num, k, 1) or (center_num, k)
+        valid_center_list: List with one tensor containing local centers in scene
+        anchor_w: Anchor width in mm
+    """
+
+    def to_numpy(x):
+        if torch.is_tensor(x):
+            return x.detach().cpu().numpy()
+        return np.asarray(x)
+
+    local_centers = valid_center_list[0]
+    if torch.is_tensor(local_centers):
+        local_centers = local_centers.detach().cpu().numpy()
+
+    if len(local_centers) == 0:
+        return np.zeros((0, 8), dtype=np.float32), GraspGroup()
+
+    center_num = len(local_centers)
+    thetas = to_numpy(thetas).reshape(center_num, -1)
+    gammas = np.clip(
+        to_numpy(gammas).reshape(center_num, -1), -np.pi / 2, np.pi / 2)
+    betas = np.clip(
+        to_numpy(betas).reshape(center_num, -1), -np.pi / 2, np.pi / 2)
+    widths = to_numpy(widths).reshape(center_num, -1)
+    offsets = to_numpy(offsets).reshape(center_num, -1, 3)
+    scores = to_numpy(scores).reshape(center_num, -1)
+
+    widths_6d = np.exp(widths) * anchor_w / 1e3
+    widths_6d = np.clip(widths_6d, 1e-6, None)
+    centers = local_centers[:, None, :] + offsets
+
+    pred_grasp = np.concatenate([
+        centers,
+        thetas[..., None],
+        gammas[..., None],
+        betas[..., None],
+        widths_6d[..., None],
+        scores[..., None],
+    ],
+                                axis=-1).reshape(-1, 8).astype(np.float32)
+
+    gamma_mask = (np.abs(pred_grasp[:, 4]) < max_gamma).reshape(-1)
+    pred_grasp = pred_grasp[gamma_mask]
+
+    if len(pred_grasp) > 0:
+        rotations = get_rotation(pred_grasp[:, 3], pred_grasp[:, 4],
+                                 pred_grasp[:, 5])
+        pred_6d_gg = GraspGroup(translations=pred_grasp[:, :3],
+                                rotations=rotations,
+                                widths=pred_grasp[:, 6],
+                                depths=alpha * np.ones(pred_grasp.shape[0], ),
+                                scores=pred_grasp[:, 7],
+                                heights=alpha * np.ones(pred_grasp.shape[0], ))
+    else:
+        pred_6d_gg = GraspGroup()
+
+    return pred_grasp, pred_6d_gg
+
+
 def calculate_6d_match(pred_grasp: torch.Tensor,
                        gg_ori_label,
                        threshold_dis,

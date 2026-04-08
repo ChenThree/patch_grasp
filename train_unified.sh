@@ -36,7 +36,7 @@ CHECKPOINT=''
 # ========================================
 EPOCHS=10
 SCENE_L=0
-SCENE_R=20
+SCENE_R=5
 SAVE_FREQ=1
 SCENE_INTERVAL=1
 VIEW_INTERVAL=1
@@ -71,9 +71,9 @@ FUSION_TYPE='none'  # 'none' for single-stream, or 'hyper_gmlp'/'perceiver'/'gat
 # ========================================
 # DETR Configuration
 # ========================================
-USE_DETR=false
-DETR_NUM_QUERIES=32
-DETR_GROUP_SIZE=4
+USE_DETR=true
+DETR_NUM_QUERIES=64
+DETR_GROUP_SIZE=1
 WEIGHT_DECAY=1e-4
 
 # ========================================
