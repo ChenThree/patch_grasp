@@ -1,0 +1,3 @@
+[tool.basedpyright]
+# 可选："off" | "basic" | "standard" | "strict" | "recommended" | "all"
+typeCheckingMode = "off"
