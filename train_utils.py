@@ -16,26 +16,39 @@ import torch.optim as optim
 from matplotlib import pyplot as plt
 from torchsummary import summary
 
-# Global rank for logging control
+# Global rank cache used before torch.distributed is initialized.
 _dist_rank = 0
 _dist_world_size = 1
 
 
 def set_dist_rank(rank, world_size):
-    """Set distributed rank and world size for logging control."""
+    """Cache distributed rank and world size for logging control."""
     global _dist_rank, _dist_world_size
-    _dist_rank = rank
-    _dist_world_size = world_size
+    _dist_rank = int(rank)
+    _dist_world_size = int(world_size)
 
 
 def get_rank():
-    """Get current process rank."""
+    """Get current process rank with dist/env fallback."""
+    if dist.is_available() and dist.is_initialized():
+        return dist.get_rank()
+    if 'RANK' in os.environ:
+        return int(os.environ['RANK'])
     return _dist_rank
+
+
+def get_world_size():
+    """Get current world size with dist/env fallback."""
+    if dist.is_available() and dist.is_initialized():
+        return dist.get_world_size()
+    if 'WORLD_SIZE' in os.environ:
+        return int(os.environ['WORLD_SIZE'])
+    return _dist_world_size
 
 
 def is_main_process():
     """Check if current process is the main process (rank 0)."""
-    return _dist_rank == 0
+    return get_rank() == 0
 
 
 def rank0_log(message, level=logging.INFO):
@@ -57,23 +70,128 @@ from models.losses import compute_theta_width_loss
 
 eval_scale = np.linspace(0.2, 1, 5)
 
-
-def get_rank():
-    """Get current process rank from environment variable.
-
-    Returns:
-        int: Current rank (0 if not in distributed mode)
-    """
-    return int(os.environ.get('RANK', 0))
+DOMAIN_LABEL_MAP = {'kinect': 0, 'realsense': 1}
+CAMERA_NAMES = tuple(DOMAIN_LABEL_MAP.keys())
 
 
-def is_main_process():
-    """Check if current process is the main process (rank 0).
+def resolve_camera_path(path, camera_name, check_exists=False):
+    if path is None:
+        return None
 
-    Returns:
-        bool: True if rank 0, False otherwise
-    """
-    return get_rank() == 0
+    candidates = []
+    if '{camera}' in path:
+        candidates.append(path.format(camera=camera_name))
+
+    for known_camera in CAMERA_NAMES:
+        if known_camera in path:
+            candidates.append(path.replace(known_camera, camera_name))
+
+    candidates.append(path)
+
+    seen = set()
+    for candidate in candidates:
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        if not check_exists or os.path.exists(candidate):
+            return candidate
+
+    return candidates[0]
+
+
+def compute_camera_hggd_params(camera_name, input_w, anchor_w_hggd_m,
+                               grid_size_m, min_dis_m):
+    z = 0.4
+    fx = get_camera_intrinsic(camera_name)[0, 0]
+    scale_x = 1280 // input_w
+
+    anchor_w_hggd = np.ceil(anchor_w_hggd_m * fx / z / scale_x)
+    grid_size = np.ceil(grid_size_m * fx / z / scale_x)
+    min_dis = np.ceil(min_dis_m * fx / z / scale_x)
+
+    grid_size = int(grid_size)
+    min_dis = int(min_dis)
+    anchor_w_hggd = (anchor_w_hggd // 5 + 1) * 5
+    return float(anchor_w_hggd), grid_size, min_dis
+
+
+def build_local_patch_aug_config(args):
+    aug_config = {
+        'enabled': bool(getattr(args, 'patch_sensor_aug', False)),
+        'rgb_jitter': float(getattr(args, 'patch_rgb_jitter', 0.0)),
+        'rgb_gamma': float(getattr(args, 'patch_rgb_gamma', 0.0)),
+        'rgb_blur_prob': float(getattr(args, 'patch_rgb_blur_prob', 0.0)),
+        'depth_noise': float(getattr(args, 'patch_depth_noise', 0.0)),
+        'depth_quantize': float(getattr(args, 'patch_depth_quantize', 0.0)),
+        'depth_dropout': float(getattr(args, 'patch_depth_dropout', 0.0)),
+        'hole_prob': float(getattr(args, 'patch_hole_prob', 0.0)),
+        'hole_size': int(getattr(args, 'patch_hole_size', 0)),
+        'channel_dropout': float(getattr(args, 'patch_channel_dropout', 0.0)),
+        'point_dropout': float(getattr(args, 'point_dropout', 0.0)),
+        'point_jitter': float(getattr(args, 'point_jitter', 0.0)),
+    }
+
+    aug_config['enabled'] = aug_config['enabled'] or any(
+        value > 0 for key, value in aug_config.items()
+        if key not in ['enabled', 'hole_size'])
+    aug_config['hole_size'] = max(aug_config['hole_size'], 0)
+    return aug_config
+
+
+def get_graspnet_score(results, scale_factor=0.2):
+    true_cnt, false_cnt = results.get(f'grasp_{scale_factor}', (0, 0))
+    total = true_cnt + false_cnt
+    return float(true_cnt / total) if total > 0 else 0.0
+
+
+def get_coverage_rate(results):
+    cover_cnt = float(results.get('cover_cnt', 0))
+    label_cnt = float(results.get('label_cnt', 0))
+    return cover_cnt / label_cnt if label_cnt > 0 else 0.0
+
+
+def summarize_camera_metrics(camera_results,
+                             selection_metric='worst',
+                             gap_weight=0.5,
+                             scale_factor=0.2):
+    if len(camera_results) == 0:
+        raise ValueError('camera_results cannot be empty')
+
+    ordered_cameras = list(camera_results.keys())
+    per_camera = {}
+    scores = []
+
+    for camera_name, results in camera_results.items():
+        score = get_graspnet_score(results, scale_factor=scale_factor)
+        coverage = get_coverage_rate(results)
+        per_camera[camera_name] = {
+            'score': score,
+            'coverage': coverage,
+        }
+        scores.append(score)
+
+    mean_score = float(np.mean(scores))
+    worst_score = float(np.min(scores))
+    best_score = float(np.max(scores))
+    score_gap = best_score - worst_score
+
+    if selection_metric == 'mean':
+        selection_score = mean_score
+    elif selection_metric == 'penalized_mean':
+        selection_score = mean_score - gap_weight * score_gap
+    else:
+        selection_score = worst_score
+
+    return {
+        'ordered_cameras': ordered_cameras,
+        'per_camera': per_camera,
+        'mean_score': mean_score,
+        'worst_score': worst_score,
+        'best_score': best_score,
+        'score_gap': score_gap,
+        'selection_metric': selection_metric,
+        'selection_score': float(selection_score),
+    }
 
 
 def log_acc_str(name, T, F):
@@ -81,6 +199,70 @@ def log_acc_str(name, T, F):
     if T + F == 0:
         return f'{name} 0/0 = 0'
     return f'{name} {T}/{T + F} = {T / (T + F):.3f}'
+
+
+def flatten_domain_logits(source_cls):
+    if source_cls.dim() == 2:
+        return source_cls
+    return source_cls.reshape(-1, source_cls.size(-1))
+
+
+def build_domain_labels(camera_list, num_predictions, device):
+    if len(camera_list) == 0:
+        raise ValueError('camera_list cannot be empty when GRL is enabled')
+
+    unknown_cameras = sorted(set(camera_list) - set(DOMAIN_LABEL_MAP))
+    if unknown_cameras:
+        raise ValueError(f'Unsupported cameras for GRL: {unknown_cameras}')
+
+    if num_predictions % len(camera_list) != 0:
+        raise ValueError(
+            'Domain predictions cannot be aligned with camera labels: '
+            f'{num_predictions} vs {len(camera_list)}')
+
+    domain_labels = torch.tensor(
+        [DOMAIN_LABEL_MAP[camera] for camera in camera_list],
+        device=device,
+        dtype=torch.long)
+    repeat_per_camera = num_predictions // len(camera_list)
+    return domain_labels[:, None].repeat(1, repeat_per_camera).reshape(-1)
+
+
+def get_training_progress(epoch, batch_idx, total_batches, total_epochs):
+    if total_batches <= 0 or total_epochs <= 0:
+        return 1.0
+
+    progress = (epoch * total_batches + batch_idx + 1) / (total_epochs *
+                                                          total_batches)
+    return float(np.clip(progress, 0.0, 1.0))
+
+
+def get_grl_alpha(args, progress):
+    progress = float(np.clip(progress, 0.0, 1.0))
+    warmup_epochs = max(int(getattr(args, 'grl_warmup_epochs', 0)), 0)
+    total_epochs = max(int(getattr(args, 'epochs', 1)), 1)
+    warmup_ratio = min(warmup_epochs / total_epochs, 1.0)
+    if progress <= warmup_ratio:
+        return 0.0
+    if warmup_ratio > 0:
+        progress = (progress - warmup_ratio) / max(1.0 - warmup_ratio, 1e-6)
+
+    schedule = getattr(args, 'grl_schedule', 'fixed')
+    if schedule == 'fixed':
+        scale = 1.0
+    elif schedule == 'linear':
+        scale = progress
+    elif schedule == 'dann':
+        scale = 2.0 / (1.0 + np.exp(-10.0 * progress)) - 1.0
+    else:
+        raise ValueError(f'Unsupported grl schedule: {schedule}')
+    return float(getattr(args, 'grl_alpha', 1.0) * scale)
+
+
+def update_model_grl_alpha(model, alpha):
+    module = model.module if hasattr(model, 'module') else model
+    if hasattr(module, 'set_grl_alpha'):
+        module.set_grl_alpha(alpha)
 
 
 def parse_args():
@@ -162,6 +344,23 @@ def parse_args():
     parser.add_argument('--use-grl',
                         action='store_true',
                         help='wheter use domain adaptation to train')
+    parser.add_argument('--grl-alpha',
+                        type=float,
+                        default=1.0,
+                        help='Maximum gradient reversal strength')
+    parser.add_argument('--grl-loss-weight',
+                        type=float,
+                        default=1.0,
+                        help='Loss weight for domain classification')
+    parser.add_argument('--grl-schedule',
+                        type=str,
+                        default='fixed',
+                        choices=['fixed', 'linear', 'dann'],
+                        help='Schedule for GRL alpha')
+    parser.add_argument('--grl-warmup-epochs',
+                        type=int,
+                        default=0,
+                        help='Warmup epochs before GRL reaches target strength')
     parser.add_argument('--xyz-mode',
                         type=str,
                         default=None,
@@ -341,6 +540,58 @@ def parse_args():
     parser.add_argument('--aug-scale',
                         action='store_true',
                         help='whether to random scale patch in anchor_w')
+    parser.add_argument(
+        '--patch-sensor-aug',
+        action='store_true',
+        help='Enable patch-level sensor randomization for local_data')
+    parser.add_argument(
+        '--patch-rgb-jitter',
+        type=float,
+        default=0.0,
+        help='Brightness/contrast/saturation jitter range for local RGB patches'
+    )
+    parser.add_argument('--patch-rgb-gamma',
+                        type=float,
+                        default=0.0,
+                        help='Gamma jitter range for local RGB patches')
+    parser.add_argument('--patch-rgb-blur-prob',
+                        type=float,
+                        default=0.0,
+                        help='Probability of applying local RGB blur')
+    parser.add_argument('--patch-depth-noise',
+                        type=float,
+                        default=0.0,
+                        help='Gaussian noise std added to patch depth channels')
+    parser.add_argument('--patch-depth-quantize',
+                        type=float,
+                        default=0.0,
+                        help='Depth quantization step for local patches')
+    parser.add_argument('--patch-depth-dropout',
+                        type=float,
+                        default=0.0,
+                        help='Per-pixel dropout ratio for local depth channels')
+    parser.add_argument(
+        '--patch-hole-prob',
+        type=float,
+        default=0.0,
+        help='Probability of applying one random missing hole on a local patch')
+    parser.add_argument('--patch-hole-size',
+                        type=int,
+                        default=0,
+                        help='Maximum square hole size for local patch dropout')
+    parser.add_argument(
+        '--patch-channel-dropout',
+        type=float,
+        default=0.0,
+        help='Probability of dropping RGB or depth channels for a local patch')
+    parser.add_argument('--point-dropout',
+                        type=float,
+                        default=0.0,
+                        help='Point dropout ratio for local point clouds')
+    parser.add_argument('--point-jitter',
+                        type=float,
+                        default=0.0,
+                        help='Gaussian xyz jitter std for local point clouds')
 
     # grasp detection
     parser.add_argument('--local-k',
@@ -365,6 +616,17 @@ def parse_args():
                         type=int,
                         default=5,
                         help='Model save frequency')
+    parser.add_argument(
+        '--val-selection-metric',
+        type=str,
+        default='worst',
+        choices=['worst', 'mean', 'penalized_mean'],
+        help='Metric used to pick the best validation checkpoint')
+    parser.add_argument(
+        '--val-gap-weight',
+        type=float,
+        default=0.5,
+        help='Penalty weight for camera score gap when using penalized_mean')
     parser.add_argument('--logdir',
                         type=str,
                         default='./logs/',
@@ -429,18 +691,23 @@ def parse_args():
 
     args = parser.parse_args()
 
-    # camera-invariant args for hggd
-    # assume z == 0.4 m
-    z = 0.4
-    fx = get_camera_intrinsic(args.hggd_checkpoint.split('_')[-1])[0, 0]
-    scale_x = 1280 // args.input_w
-    args.anchor_w_hggd = np.ceil(args.anchor_w_hggd * fx / z / scale_x)
-    args.grid_size = np.ceil(args.grid_size * fx / z / scale_x)
-    args.min_dis = np.ceil(args.min_dis * fx / z / scale_x)
-    # adjust to mask, w % 5 == 0, grid_size is int
-    args.grid_size = int(args.grid_size)
-    args.min_dis = int(args.min_dis)
-    args.anchor_w_hggd = (args.anchor_w_hggd // 5 + 1) * 5
+    args.anchor_w_hggd_m = float(args.anchor_w_hggd)
+    args.grid_size_m = float(args.grid_size)
+    args.min_dis_m = float(args.min_dis)
+
+    hggd_camera = 'realsense'
+    if args.camera in CAMERA_NAMES:
+        hggd_camera = args.camera
+    elif args.hggd_checkpoint is not None:
+        for camera_name in CAMERA_NAMES:
+            if camera_name in args.hggd_checkpoint:
+                hggd_camera = camera_name
+                break
+    args.hggd_camera = hggd_camera
+
+    args.anchor_w_hggd, args.grid_size, args.min_dis = compute_camera_hggd_params(
+        hggd_camera, args.input_w, args.anchor_w_hggd_m, args.grid_size_m,
+        args.min_dis_m)
     print(args.grid_size, args.min_dis, args.anchor_w_hggd)
     return args
 
@@ -459,10 +726,15 @@ def prepare_torch(args):
     else:
         raise RuntimeError('CUDA not available')
 
+    # Cache rank info before dist.init_process_group so helper functions
+    # behave consistently under both torchrun and manual launch.
+    set_dist_rank(args.rank, args.world_size)
+
     # random seed
     random.seed(args.random_seed)
     np.random.seed(args.random_seed)
     torch.manual_seed(args.random_seed)
+    torch.cuda.manual_seed_all(args.random_seed)
 
 
 def prepare_logger(args, mode='train'):

@@ -29,8 +29,7 @@ from dataset.pc_dataset_tools import (data_process, get_center_group_label,
 from dataset.utils import extract_local_patches, shift_anchors
 from dataset.evaluation import get_rotation
 from models.anchornet import AnchorGraspNet
-from models.localgraspnet import LinearLNReLU, PatchMultiGraspNet, PointMultiGraspNet
-from models.gradient_reversal import GradientReversal
+from models.localgraspnet import PatchMultiGraspNet, PointMultiGraspNet
 from models.losses import compute_multicls_loss, compute_theta_width_loss
 from models.utils import BNMomentumScheduler
 from train_utils import *
@@ -420,6 +419,12 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
             local_patches = F.interpolate(local_patches.permute(0, 3, 1, 2),
                                           (args.patch_size, args.patch_size),
                                           mode='nearest').permute(0, 2, 3, 1)
+        if args.use_grl:
+            progress = get_training_progress(epoch, batch_idx, len(train_data),
+                                             args.epochs)
+            current_grl_alpha = get_grl_alpha(args, progress)
+            update_model_grl_alpha(localnet, current_grl_alpha)
+
         # network
         if args.patch_only:
             if args.use_grl:
@@ -497,16 +502,16 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
                                                             args=args)
 
         loss = multi_cls_loss + offset_loss + theta_loss
+        grl_loss = torch.zeros((), device=loss.device)
 
         # calculate source cls loss
         if args.use_grl:
-            source_label = np.array([x == 'realsense' for x in camera_list])
-            source_label = torch.from_numpy(source_label).cuda()
-            source_label = source_label[:, None].repeat(
-                1, args.center_num).flatten().long()
-            # print(source_cls.shape, source_label.shape)
-            grl_loss = F.cross_entropy(source_cls, source_label)
-            loss += grl_loss
+            flat_source_cls = flatten_domain_logits(source_cls)
+            source_label = build_domain_labels(camera_list,
+                                               flat_source_cls.shape[0],
+                                               flat_source_cls.device)
+            grl_loss = F.cross_entropy(flat_source_cls, source_label)
+            loss += args.grl_loss_weight * grl_loss
 
         # backward every step
         loss.backward()
@@ -542,8 +547,8 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
                 start = time()
                 # print loss stat
                 log_theta_loss(
-                    epoch, batch_idx,
-                    sum_theta_loss + sum_local_loss + sum_offset_loss,
+                    epoch, batch_idx, sum_theta_loss + sum_local_loss +
+                    sum_offset_loss + sum_domain_loss * args.grl_loss_weight,
                     sum_theta_loss, sum_theta_loss_d, log_batch_cnt)
                 logging.info(
                     f'multi_cls_loss: {sum_local_loss / log_batch_cnt:.4f}')
@@ -566,8 +571,9 @@ def train(epoch, localnet: nn.Module, train_data: torch.utils.data.DataLoader,
             sum_acc = 0
 
         # train result update
-        results['loss'] += theta_loss.item()
-        results['loss'] += multi_cls_loss.item() + offset_loss.item()
+        results['loss'] += (theta_loss.item() + multi_cls_loss.item() +
+                            offset_loss.item() +
+                            args.grl_loss_weight * grl_loss.item())
         results['theta_loss'] += theta_loss.item()
         if args.use_grl:
             results['domain_loss'] += grl_loss.item()
@@ -624,6 +630,10 @@ def run():
         logging.info(f'anchor_w: {args.anchor_w:.1f}')
         logging.info(f'grid_size: {args.grid_size}')
         logging.info(f'min_dis: {args.min_dis}')
+        if args.use_grl and args.camera != 'mix':
+            logging.warning('GRL is enabled, but training camera is not mix. '
+                            'Domain supervision may degenerate to a single '
+                            'camera class.')
 
     # Load Dataset
     if is_main_process():
@@ -681,7 +691,8 @@ def run():
                                       model_type=args.model_type,
                                       xyz_mode=args.xyz_mode,
                                       use_info=args.use_info,
-                                      use_grl=args.use_grl)
+                                      use_grl=args.use_grl,
+                                      grl_alpha=args.grl_alpha)
         x = torch.randn((48, 64, 64, 6), device='cuda')
         macs, params = clever_format(profile(localnet.cuda(), inputs=(x, )),
                                      '%.3f')
@@ -699,7 +710,10 @@ def run():
                                       k_neighbors=[16, 16],
                                       reducers=[4, 4],
                                       anchor_w=args.anchor_w,
-                                      mode=args.mode)
+                                      mode=args.mode,
+                                      use_info=args.use_info,
+                                      use_grl=args.use_grl,
+                                      grl_alpha=args.grl_alpha)
 
     localnet_params = sum(p.numel() for p in localnet.parameters()
                           if p.requires_grad)

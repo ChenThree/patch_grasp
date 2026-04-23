@@ -4,7 +4,6 @@ Supports both DETR-style and Anchor-based (MLP) grasp prediction heads. This scr
 with the existing training pipeline.
 """
 
-import itertools
 import logging
 import os
 from time import time
@@ -22,12 +21,11 @@ except ImportError:
     clever_format = None
     profile = None
 
-from dataset.config import camera as default_camera
 from dataset.evaluation import (anchor_output_process, calculate_6d_match,
                                 collision_detect, detect_6d_grasp_detr,
                                 detect_6d_grasp_multi, sample_2d_centers)
 from dataset.graspnet_dataset import GraspnetPointDataset, PartGraspDataset
-from dataset.pc_dataset_tools import (data_process, get_center_group_label,
+from dataset.pc_dataset_tools import (get_center_group_label,
                                       get_ori_grasp_label, process_local_data)
 from dataset.utils import extract_local_patches, shift_anchors
 from models.anchornet import AnchorGraspNet
@@ -35,8 +33,13 @@ from models.losses import compute_multicls_loss, compute_theta_width_loss
 from models.unified_graspnet import UnifiedPatchMultiGraspNet
 from models.utils import BNMomentumScheduler
 from models.detr_head import DETRGraspLoss
-from train_utils import (eval_scale, get_optimizer, is_main_process, parse_args,
-                         log_match_result, prepare_logger, prepare_torch)
+from train_utils import (
+    CAMERA_NAMES, build_domain_labels, build_local_patch_aug_config,
+    compute_camera_hggd_params, eval_scale, flatten_domain_logits,
+    get_coverage_rate, get_graspnet_score, get_grl_alpha, get_optimizer,
+    get_training_progress, is_main_process, log_match_result, parse_args,
+    prepare_logger, prepare_torch, resolve_camera_path,
+    summarize_camera_metrics, update_model_grl_alpha)
 
 # Constants for validation
 dis_criterion = 0.05
@@ -114,6 +117,25 @@ def select_detr_topk_predictions(pred_dict, topk):
     return gathered
 
 
+def get_accumulation_steps(step_cnt):
+    """Normalize gradient accumulation steps to a valid positive integer."""
+    return max(int(step_cnt), 1)
+
+
+def get_accumulation_divisor(batch_idx, total_batches, accumulation_steps):
+    """Use a smaller divisor for the last incomplete accumulation window."""
+    remainder = total_batches % accumulation_steps
+    if remainder > 0 and batch_idx >= total_batches - remainder:
+        return remainder
+    return accumulation_steps
+
+
+def should_step_optimizer(batch_idx, total_batches, accumulation_steps):
+    """Step on each full accumulation window and flush the tail window."""
+    cur_batch = batch_idx + 1
+    return (cur_batch % accumulation_steps == 0 or cur_batch == total_batches)
+
+
 def collate_fn(data):
     """Same collate function as train.py."""
     index, rgb, depth, workspace, _, camera = zip(*data)
@@ -137,12 +159,19 @@ def seed_worker(worker_id):
     random.seed(seed)
 
 
-def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
+def validate_unified(epoch,
+                     anchornet,
+                     localnet,
+                     val_data,
+                     anchors,
+                     args,
+                     eval_name=None,
+                     eval_grid_size=None):
     """Validation function supporting both DETR and MLP heads.
 
     Full pipeline: anchornet 2D detection -> local patches -> localnet -> 6D evaluation
     """
-    fixed_grid_size = args.grid_size
+    fixed_grid_size = args.grid_size if eval_grid_size is None else eval_grid_size
     fixed_center_num = 48
 
     # Check which head is being used
@@ -192,12 +221,14 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
 
     valid_center_num, total_center_num = 0, 0
     batch_idx = -1
+    evaluated_batches = 0
 
     with torch.no_grad():
-        for batch_data in tqdm(val_data,
-                               desc='valid',
-                               ncols=80,
-                               disable=not is_main_process()):
+        for batch_data in tqdm(
+                val_data,
+                desc=f'valid-{eval_name}' if eval_name else 'valid',
+                ncols=80,
+                disable=not is_main_process()):
             batch_idx += 1
 
             # Unpack data (format from GraspnetPointDataset)
@@ -317,6 +348,7 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
             total_center_num += len(gg_labels)
             for gg in gg_labels:
                 valid_center_num += len(gg) > 0
+            evaluated_batches += 1
 
             if use_detr:
                 # DETR head: compute DETR loss
@@ -324,7 +356,7 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
                     k: v
                     for k, v in predictions.items() if k in [
                         'angles', 'gammas', 'betas', 'widths', 'offsets',
-                        'confidences'
+                        'confidence_logits', 'confidences'
                     ]
                 }
                 loss_dict = criterion(
@@ -339,6 +371,8 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
                 ]:
                     if key in loss_dict:
                         results[key] += loss_dict[key].item()
+                results['loss'] += loss_dict['total_loss'].item()
+                results['label_cnt'] += len(gg_ori_labels)
 
                 selected_preds = select_detr_topk_predictions(
                     pred_dict, args.local_k)
@@ -386,15 +420,11 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
                     cover_cnt = calculate_coverage(pred_grasp_no_colli,
                                                    gg_ori_labels)
                     results['cover_cnt'] += cover_cnt
-                    results['label_cnt'] += len(gg_ori_labels)
-                    results['loss'] += loss_dict['total_loss'].item()
                 else:
                     logging.warning('No DETR grasps detected after 6D decoding')
             else:
-                # MLP head: compute anchor-based losses
-                # Extract predictions from model output (dict format)
-                # UnifiedPatchMultiGraspNet always expects (patches, points)
-                predictions = localnet(local_patches, input_pcs)
+                # MLP head: compute anchor-based losses from the forward pass
+                # already computed above.
 
                 # Extract MLP head outputs from dict
                 theta_cls = predictions['theta_cls']
@@ -503,17 +533,25 @@ def validate_unified(epoch, anchornet, localnet, val_data, anchors, args):
         logging.info(
             f'valid center == {valid_center_num / total_center_num:.2f}')
 
-    # Average results
-    for key in list(results.keys()):
-        if isinstance(results[key],
-                      (int, float)) and key not in ['cover_cnt', 'label_cnt']:
-            results[key] /= max(batch_idx, 1)
+    # Average scalar losses over batches that produced valid local inputs.
+    if evaluated_batches > 0:
+        for key in list(results.keys()):
+            if isinstance(
+                    results[key],
+                (int, float)) and key not in ['cover_cnt', 'label_cnt']:
+                results[key] /= evaluated_batches
 
     return results
 
 
-def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
-                  args):
+def train_unified(epoch,
+                  localnet,
+                  train_data,
+                  optimizer,
+                  anchors,
+                  shift_epoch,
+                  args,
+                  sensor_aug_cfg=None):
     """Train one epoch with DETR or MLP loss (similar structure to train.py
     train)."""
     localnet.train()
@@ -533,6 +571,7 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
             'width_loss': 0,
             'offset_loss': 0,
             'conf_loss': 0,
+            'domain_loss': 0,
         }
     else:
         results = {
@@ -540,12 +579,15 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
             'theta_loss': 0,
             'multi_cls_loss': 0,
             'offset_loss': 0,
+            'domain_loss': 0,
             'losses': {},
         }
 
     sum_losses = {k: 0 for k in results.keys() if k != 'losses'}
     batch_idx = -1
     start = time()
+    total_batches = len(train_data)
+    accumulation_steps = get_accumulation_steps(args.step_cnt)
 
     # Timing statistics (only if --timing is enabled)
     if args.timing:
@@ -558,15 +600,14 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
 
     optimizer.zero_grad()
 
-    # Initialize loss function (only for DETR head)
-    criterion = build_detr_criterion(localnet)
+    # Initialize loss function only for the DETR head.
+    criterion = build_detr_criterion(localnet) if use_detr else None
 
     # For anchor shift (only used with MLP head)
     cur_labels = torch.zeros((0, 9), dtype=torch.float32, device='cuda')
 
-    for idxs, _, _, _, data_list, camera_list in tqdm(train_data,
-                                                      desc='train',
-                                                      ncols=80):
+    for idxs, _, _, _, data_list, camera_list in tqdm(
+            train_data, desc='train', ncols=80, disable=not is_main_process()):
         batch_idx += 1
 
         # Process local data (same as train.py)
@@ -578,7 +619,8 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
             args.center_num,
             mode='fps',
             aug_theta=args.aug_theta,
-            aug_scale=args.aug_scale)
+            aug_scale=args.aug_scale,
+            sensor_aug_cfg=sensor_aug_cfg)
         if args.timing:
             time_data += time() - t0
 
@@ -635,6 +677,12 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
         if args.timing:
             time_preprocess += time() - t0
 
+        if args.use_grl:
+            progress = get_training_progress(epoch, batch_idx, total_batches,
+                                             args.epochs)
+            current_grl_alpha = get_grl_alpha(args, progress)
+            update_model_grl_alpha(localnet, current_grl_alpha)
+
         # Forward pass
         if args.timing:
             t0 = time()
@@ -649,7 +697,7 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
                 k: v
                 for k, v in predictions.items() if k in [
                     'angles', 'gammas', 'betas', 'widths', 'offsets',
-                    'confidences'
+                    'confidence_logits', 'confidences'
                 ]
             }
             loss_dict = criterion(
@@ -702,16 +750,31 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
                 'offset_loss': offset_loss,
                 'losses': theta_losses
             }
+
+        grl_loss = torch.zeros((), device=loss.device)
+        if args.use_grl:
+            flat_source_cls = flatten_domain_logits(predictions['source_cls'])
+            source_label = build_domain_labels(camera_list,
+                                               flat_source_cls.shape[0],
+                                               flat_source_cls.device)
+            grl_loss = F.cross_entropy(flat_source_cls, source_label)
+            loss = loss + args.grl_loss_weight * grl_loss
+            loss_dict['domain_loss'] = grl_loss
+            loss_dict['total_loss'] = loss
+
         if args.timing:
             time_loss += time() - t0
 
-        # Backward
+        # Backward with tail-aware gradient accumulation.
         if args.timing:
             t0 = time()
-        loss.backward()
+        accumulation_divisor = get_accumulation_divisor(batch_idx,
+                                                        total_batches,
+                                                        accumulation_steps)
+        (loss / accumulation_divisor).backward()
 
-        # Gradient clipping (important for DETR/Transformer)
-        if batch_idx > 0 and batch_idx % args.step_cnt == 0:
+        # Gradient clipping (important for DETR/Transformer).
+        if should_step_optimizer(batch_idx, total_batches, accumulation_steps):
             nn.utils.clip_grad_norm_(localnet.parameters(), max_norm=5.0)
             optimizer.step()
             optimizer.zero_grad()
@@ -786,6 +849,10 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
                     logging.info(
                         f'offset_loss: {sum_losses["offset_loss"] / log_batch_cnt:.4f}'
                     )
+                if args.use_grl:
+                    logging.info(
+                        f'domain_loss: {sum_losses["domain_loss"] / log_batch_cnt:.4f}'
+                    )
 
             # Reset
             sum_losses = {k: 0 for k in sum_losses.keys()}
@@ -827,23 +894,135 @@ def train_unified(epoch, localnet, train_data, optimizer, anchors, shift_epoch,
                 time_anchor_shift = 0
 
     # Final averaging
-    batch_idx += 1
-    for key in results:
-        if key != 'losses' and isinstance(results[key], (int, float)):
-            results[key] /= batch_idx
+    num_batches = batch_idx + 1
+    if num_batches > 0:
+        for key in results:
+            if key != 'losses' and isinstance(results[key], (int, float)):
+                results[key] /= num_batches
 
     return results
+
+
+def get_eval_camera_names(args):
+    return list(CAMERA_NAMES) if args.camera == 'mix' else [args.camera]
+
+
+def build_validation_dataset(args, camera_name, scene_ids):
+    dataset_path = resolve_camera_path(args.dataset_path, camera_name)
+    gtdepth_path = resolve_camera_path(args.gtdepth_path, camera_name)
+    local_data_path = resolve_camera_path(args.local_data_path, camera_name)
+    anchor_w_hggd, grid_size, min_dis = compute_camera_hggd_params(
+        camera_name, args.input_w, args.anchor_w_hggd_m, args.grid_size_m,
+        args.min_dis_m)
+    dataset = GraspnetPointDataset(args.all_points_num,
+                                   camera_name,
+                                   dataset_path,
+                                   args.scene_path,
+                                   args.fullpc_path,
+                                   gtdepth_path,
+                                   local_data_path,
+                                   scene_ids,
+                                   noise=args.noise,
+                                   sigma=args.sigma,
+                                   min_dis=min_dis,
+                                   ratio=args.ratio,
+                                   anchor_k=args.anchor_k,
+                                   anchor_z=args.anchor_z,
+                                   anchor_w=anchor_w_hggd,
+                                   grasp_count=args.grasp_count,
+                                   output_size=(args.input_w, args.input_h),
+                                   random_rotate=False,
+                                   random_zoom=False,
+                                   view_num=5)
+    return dataset, grid_size
+
+
+def build_anchor_network(args, camera_name):
+    checkpoint_path = resolve_camera_path(args.hggd_checkpoint,
+                                          camera_name,
+                                          check_exists=True)
+    if not os.path.exists(checkpoint_path):
+        checkpoint_path = args.hggd_checkpoint
+        if is_main_process():
+            logging.warning(
+                f'Camera-specific HGGD checkpoint for {camera_name} not found. '
+                f'Fallback to {checkpoint_path}.')
+
+    checkpoint = torch.load(checkpoint_path, map_location='cpu')
+    anchor_model = AnchorGraspNet(mode=args.hggd_mode,
+                                  ratio=args.ratio,
+                                  in_dim=4,
+                                  anchor_k=args.anchor_k,
+                                  dropout=0,
+                                  feature_dim=128)
+    anchor_model.load_state_dict(checkpoint['anchor'])
+    return anchor_model, checkpoint_path
+
+
+def module_state_dict(model):
+    return model.module.state_dict() if hasattr(
+        model, 'module') else model.state_dict()
+
+
+def build_checkpoint_payload(anchor_nets, localnet, optimizer, anchors, epoch,
+                             summary, hggd_checkpoint_paths):
+    primary_camera = summary['ordered_cameras'][0]
+    return {
+        'epoch': epoch,
+        'primary_camera': primary_camera,
+        'anchor': module_state_dict(anchor_nets[primary_camera]),
+        'anchor_by_camera': {
+            camera_name: module_state_dict(anchor_model)
+            for camera_name, anchor_model in anchor_nets.items()
+        },
+        'local': module_state_dict(localnet),
+        'optimizer': optimizer.state_dict(),
+        'gamma': anchors['gamma'],
+        'beta': anchors['beta'],
+        'camera_metrics': summary['per_camera'],
+        'selection_metric': summary['selection_metric'],
+        'selection_score': summary['selection_score'],
+        'worst_score': summary['worst_score'],
+        'mean_score': summary['mean_score'],
+        'score_gap': summary['score_gap'],
+        'hggd_checkpoint_paths': hggd_checkpoint_paths,
+    }
+
+
+def log_camera_validation(tb, camera_name, results, epoch, use_detr):
+    tb.add_scalar(f'val/{camera_name}/loss', results['loss'], epoch)
+    tb.add_scalar(f'val/{camera_name}/score', get_graspnet_score(results),
+                  epoch)
+    tb.add_scalar(f'val/{camera_name}/coverage', get_coverage_rate(results),
+                  epoch)
+    if use_detr:
+        for key in [
+                'angle_loss', 'gamma_loss', 'beta_loss', 'width_loss',
+                'offset_loss', 'conf_loss'
+        ]:
+            tb.add_scalar(f'val/{camera_name}/{key}', results.get(key, 0.0),
+                          epoch)
+    else:
+        tb.add_scalar(f'val/{camera_name}/theta_loss',
+                      results.get('theta_loss', 0.0), epoch)
+        tb.add_scalar(f'val/{camera_name}/multi_cls_loss',
+                      results.get('multi_cls_loss', 0.0), epoch)
+        tb.add_scalar(f'val/{camera_name}/offset_loss',
+                      results.get('offset_loss', 0.0), epoch)
 
 
 def run():
     """Main training function (similar structure to train.py run())."""
     args = parse_args()
+    args.step_cnt = get_accumulation_steps(args.step_cnt)
+    sensor_aug_cfg = build_local_patch_aug_config(args)
 
     # Prepare training
     prepare_torch(args)
-    tb, save_folder = None, None
-    if is_main_process():
-        tb, save_folder = prepare_logger(args)
+    tb, save_folder = prepare_logger(args)
+
+    eval_cameras = get_eval_camera_names(args)
+    save_freq = max(int(args.save_freq), 1)
 
     if is_main_process():
         head_type = 'DETR' if args.use_detr else 'MLP'
@@ -852,6 +1031,17 @@ def run():
         logging.info(f'Feature dim: {args.embed_dim}')
         logging.info(f'Fusion type: {args.fusion_type}')
         logging.info(f'Anchor width: {args.anchor_w:.1f}')
+        logging.info(f'Validation cameras: {eval_cameras}')
+        logging.info(
+            f'Validation selection metric: {args.val_selection_metric}')
+        if args.val_selection_metric == 'penalized_mean':
+            logging.info(f'Validation gap weight: {args.val_gap_weight:.3f}')
+        if args.use_grl and args.camera != 'mix':
+            logging.warning('GRL is enabled, but training camera is not mix. '
+                            'Domain supervision may degenerate to a single '
+                            'camera class.')
+        if sensor_aug_cfg['enabled']:
+            logging.info(f'Patch sensor augmentation: {sensor_aug_cfg}')
         if args.use_detr:
             logging.info(f'DETR queries: {args.detr_num_queries}')
             logging.info(f'DETR group size: {args.detr_group_size}')
@@ -869,56 +1059,38 @@ def run():
                                view_interval=args.view_interval)
 
     val_list = list(range(100, 190))
-    Val_Dataset = GraspnetPointDataset(
-        args.all_points_num,
-        default_camera if args.camera == 'mix' else args.camera,
-        args.dataset_path,
-        args.scene_path,
-        args.fullpc_path,
-        args.gtdepth_path,
-        args.local_data_path,
-        val_list,
-        noise=args.noise,
-        sigma=args.sigma,
-        min_dis=args.min_dis,
-        ratio=args.ratio,
-        anchor_k=args.anchor_k,
-        anchor_z=args.anchor_z,
-        anchor_w=args.anchor_w_hggd,
-        grasp_count=args.grasp_count,
-        output_size=(args.input_w, args.input_h),
-        random_rotate=False,
-        random_zoom=False,
-        view_num=5)
+    val_datasets = {}
+    val_grid_sizes = {}
+    for camera_name in eval_cameras:
+        dataset, grid_size = build_validation_dataset(args, camera_name,
+                                                      val_list)
+        val_datasets[camera_name] = dataset
+        val_grid_sizes[camera_name] = grid_size
 
     if is_main_process():
         logging.info(f'Training size: {len(Dataset)}')
-        logging.info(f'Validation size: {len(Val_Dataset)}')
+        for camera_name, dataset in val_datasets.items():
+            logging.info(
+                f'Validation size ({camera_name}): {len(dataset)}  grid={val_grid_sizes[camera_name]}'
+            )
 
     # Create network with DETR head
     if is_main_process():
         logging.info('Loading Network...')
 
-    # Load anchornet (for validation)
-    anchornet = AnchorGraspNet(mode=args.hggd_mode,
-                               ratio=args.ratio,
-                               in_dim=4,
-                               anchor_k=args.anchor_k,
-                               dropout=0,
-                               feature_dim=128)
-
-    # Create localnet with DETR head
     localnet = UnifiedPatchMultiGraspNet(k_cls=args.anchor_num**2,
                                          theta_k_cls=args.theta_k_cls,
                                          feat_dim=args.embed_dim,
                                          anchor_w=args.anchor_w,
                                          geometry_encoder=args.mode,
                                          fusion_type=args.fusion_type,
+                                         use_info=args.use_info,
+                                         use_grl=args.use_grl,
+                                         grl_alpha=args.grl_alpha,
                                          use_detr_head=args.use_detr,
                                          detr_num_queries=args.detr_num_queries,
                                          detr_group_size=args.detr_group_size)
 
-    # Profile model when THOP is available
     if is_main_process():
         if profile is not None and clever_format is not None:
             x_patches = torch.randn((48, 64, 64, 6), device='cuda')
@@ -926,8 +1098,6 @@ def run():
             macs, params = clever_format(
                 profile(localnet.cuda(), inputs=(x_patches, x_points)), '%.3f')
             logging.info(f'MACs: {macs}, Parameters: {params}')
-
-            # Clean up THOP hooks to avoid issues during training
             for module in localnet.modules():
                 module._forward_pre_hooks.clear()
                 module._forward_hooks.clear()
@@ -941,46 +1111,71 @@ def run():
     if is_main_process():
         logging.info(f'Localnet parameters: {localnet_params:,}')
 
-    # Load checkpoint if specified
-    if args.checkpoint is not None:
-        ckpt = torch.load(args.checkpoint)
-        if is_main_process():
-            logging.info('Loaded checkpoint!')
-    # load saved anchors or running anchor shifting
+    checkpoint_path = args.resume if args.resume is not None else args.checkpoint
+    training_ckpt = None
+    start_epoch = 0
+    best_selection_score = -float('inf')
+    if checkpoint_path is not None:
+        training_ckpt = torch.load(checkpoint_path, map_location='cpu')
+        if 'local' in training_ckpt:
+            load_msg = localnet.load_state_dict(training_ckpt['local'],
+                                                strict=False)
+            if is_main_process():
+                logging.info(f'Loaded local checkpoint from {checkpoint_path}')
+                if load_msg.missing_keys:
+                    logging.info(f'Missing local keys: {load_msg.missing_keys}')
+                if load_msg.unexpected_keys:
+                    logging.info(
+                        f'Unexpected local keys: {load_msg.unexpected_keys}')
+        elif is_main_process():
+            logging.warning(
+                f'Checkpoint {checkpoint_path} does not contain local weights.')
+
+        if args.resume is not None:
+            start_epoch = int(training_ckpt.get('epoch', -1)) + 1
+            best_selection_score = float(
+                training_ckpt.get(
+                    'best_selection_score',
+                    training_ckpt.get('selection_score', -float('inf'))))
+            if is_main_process():
+                logging.info(f'Resuming training from epoch {start_epoch}')
+
     basic_ranges = torch.linspace(-1, 1, args.anchor_num + 1).cuda()
     basic_anchors = (basic_ranges[1:] + basic_ranges[:-1]) / 2
     anchors = {'gamma': basic_anchors, 'beta': basic_anchors}
     if args.anchor_shift:
         shift_epoch = 5
-        if args.checkpoint is not None:
-            assert 'gamma' in ckpt and len(ckpt['gamma']) == args.anchor_num
-            anchors['gamma'] = ckpt['gamma']
-            anchors['beta'] = ckpt['beta']
+        if training_ckpt is not None and 'gamma' in training_ckpt:
+            anchors['gamma'] = training_ckpt['gamma']
+            anchors['beta'] = training_ckpt['beta']
             shift_epoch = 0
             if is_main_process():
                 logging.info('Using saved anchors')
     else:
         shift_epoch = 0
 
-    # Load HGGD checkpoint
-    if args.hggd_checkpoint is not None:
-        ckpt = torch.load(args.hggd_checkpoint)
-        if is_main_process():
-            logging.info('Loaded 2d checkpoint!')
-        anchornet.load_state_dict(ckpt['anchor'])
-    else:
+    if args.hggd_checkpoint is None:
         raise RuntimeError('HGGD checkpoint cannot be None')
 
-    # Optimizer - AdamW for DETR
-    optimizer = optim.AdamW(localnet.parameters(),
-                            lr=args.lr,
-                            weight_decay=args.weight_decay)
+    anchor_nets = {}
+    hggd_checkpoint_paths = {}
+    for camera_name in eval_cameras:
+        anchor_model, checkpoint_used = build_anchor_network(args, camera_name)
+        anchor_nets[camera_name] = anchor_model
+        hggd_checkpoint_paths[camera_name] = checkpoint_used
+        if is_main_process():
+            logging.info(
+                f'Loaded 2D checkpoint for {camera_name}: {checkpoint_used}')
 
-    # StepLR scheduler (same as train.py)
-    step_size = max(args.epochs // 2, 1)  # Ensure step_size >= 1
+    optimizer = get_optimizer(args, localnet.parameters())
+    if args.resume is not None and training_ckpt is not None and 'optimizer' in training_ckpt:
+        optimizer.load_state_dict(training_ckpt['optimizer'])
+        if is_main_process():
+            logging.info('Loaded optimizer state from resume checkpoint')
+
+    step_size = max(args.epochs // 2, 1)
     scheduler = optim.lr_scheduler.StepLR(optimizer, step_size, 0.1)
 
-    # BN momentum scheduler (same as train.py)
     BN_MOMENTUM_INIT = 0.5
     BN_MOMENTUM_MAX = 0.001
     bn_lbmd = lambda it: max(BN_MOMENTUM_INIT * 0.5**
@@ -988,8 +1183,11 @@ def run():
     bnm_scheduler = BNMomentumScheduler(localnet,
                                         bn_lambda=bn_lbmd,
                                         last_epoch=-1)
+    for _ in range(start_epoch):
+        scheduler.step()
+        bnm_scheduler.step()
 
-    # Multi-GPU setup (same as train.py)
+    train_sampler = None
     if args.world_size > 1:
         backend = 'gloo' if os.environ.get('USE_NCCL') is None else 'nccl'
         torch.distributed.init_process_group(
@@ -1000,50 +1198,67 @@ def run():
             rank=args.rank)
         torch.distributed.barrier()
         torch.cuda.set_device(args.local_rank)
-        anchornet = nn.parallel.DistributedDataParallel(
-            anchornet.cuda(args.local_rank))
         localnet = nn.parallel.DistributedDataParallel(
             localnet.cuda(args.local_rank))
-        if args.world_size > 1:
-            Dataset = torch.utils.data.distributed.DistributedSampler(Dataset)
+        anchor_nets = {
+            camera_name: anchor_model.cuda(args.local_rank)
+            for camera_name, anchor_model in anchor_nets.items()
+        }
+        train_sampler = torch.utils.data.distributed.DistributedSampler(
+            Dataset, shuffle=True)
     else:
-        anchornet = anchornet.cuda()
         localnet = localnet.cuda()
+        anchor_nets = {
+            camera_name: anchor_model.cuda()
+            for camera_name, anchor_model in anchor_nets.items()
+        }
 
-    # Data loader (same as train.py)
+    g = torch.Generator()
+    g.manual_seed(args.random_seed)
     train_data = torch.utils.data.DataLoader(Dataset,
                                              batch_size=args.batch_size,
-                                             shuffle=True,
+                                             shuffle=(train_sampler is None),
+                                             sampler=train_sampler,
                                              num_workers=args.num_workers,
+                                             pin_memory=True,
                                              collate_fn=collate_fn,
-                                             worker_init_fn=seed_worker)
+                                             worker_init_fn=seed_worker,
+                                             generator=g)
 
-    val_data = torch.utils.data.DataLoader(Val_Dataset,
-                                           batch_size=1,
-                                           shuffle=False,
-                                           num_workers=args.num_workers)
+    val_loaders = {
+        camera_name:
+        torch.utils.data.DataLoader(val_datasets[camera_name],
+                                    batch_size=1,
+                                    shuffle=False,
+                                    num_workers=args.num_workers,
+                                    pin_memory=True)
+        for camera_name in eval_cameras
+    }
 
-    # Check which head is being used (for logging)
     use_detr = getattr(
         localnet.module if hasattr(localnet, 'module') else localnet,
         'use_detr_head', False)
 
-    # Training loop
-    best_loss = float('inf')
+    for epoch in range(start_epoch, args.epochs):
+        if train_sampler is not None:
+            train_sampler.set_epoch(epoch)
 
-    for epoch in range(args.epochs):
         if is_main_process():
-            logging.info(f'\n{"="*50}')
+            logging.info('\n' + '=' * 50)
             logging.info(f'Epoch {epoch + 1}/{args.epochs}')
-            logging.info(f'{"="*50}')
+            logging.info('=' * 50)
 
-        # Train
-        train_results = train_unified(epoch, localnet, train_data, optimizer,
-                                      anchors, shift_epoch, args)
+        train_results = train_unified(epoch,
+                                      localnet,
+                                      train_data,
+                                      optimizer,
+                                      anchors,
+                                      shift_epoch,
+                                      args,
+                                      sensor_aug_cfg=sensor_aug_cfg)
         scheduler.step()
         bnm_scheduler.step()
 
-        # Log training losses to tensorboard (same as train.py)
         if is_main_process():
             tb.add_scalar('train_loss/loss', train_results['total_loss'], epoch)
             logging.info(f'Train Loss: {train_results["total_loss"]:.4f}')
@@ -1079,57 +1294,89 @@ def run():
                     f'  MultiCls Loss: {train_results["multi_cls_loss"]:.4f}')
                 logging.info(
                     f'  Offset Loss: {train_results["offset_loss"]:.4f}')
-
-        # Validate
-        logging.info('Validating...')
-        val_results = validate_unified(epoch, anchornet, localnet, val_data,
-                                       anchors, args)
-
-        # Log validation results and save checkpoint (same as train.py)
-        if is_main_process():
-            # Log validation losses to tensorboard
-            tb.add_scalar('val_loss/loss', val_results['loss'], epoch)
-            # Coverage
-            if val_results['label_cnt'] > 0:
-                coverage = val_results['cover_cnt'] / val_results['label_cnt']
-                tb.add_scalar('coverage', coverage, epoch)
+            if args.use_grl:
+                tb.add_scalar('train_loss/domain_loss',
+                              train_results['domain_loss'], epoch)
                 logging.info(
-                    f'Val Coverage: {coverage:.2f} ({val_results["cover_cnt"]:.0f}/{val_results["label_cnt"]:.0f})'
-                )
-            # Multi-scale accuracy metrics (same format as train.py)
-            log_match_result(val_results, dis_criterion, rot_criterion)
+                    f'  Domain Loss: {train_results["domain_loss"]:.4f}')
 
-            # Save checkpoint (same format as train.py)
-            t_grasp, f_grasp = val_results['grasp_0.2']
-            acc = t_grasp / (t_grasp + f_grasp) if (t_grasp +
-                                                    f_grasp) > 0 else 0
-            tb.add_scalar('score', acc, epoch)
-            cover_cnt = val_results['cover_cnt']
-            label_cnt = val_results['label_cnt']
-            cover_rate = cover_cnt / label_cnt if label_cnt > 0 else 0
-            torch.save(
-                {
-                    'anchor':
-                    anchornet.module.state_dict() if hasattr(
-                        anchornet, 'module') else anchornet.state_dict(),
-                    'local':
-                    localnet.module.state_dict()
-                    if hasattr(localnet, 'module') else localnet.state_dict(),
-                    'optimizer':
-                    optimizer.state_dict(),
-                    'gamma':
-                    anchors['gamma'],
-                    'beta':
-                    anchors['beta']
-                },
-                os.path.join(
-                    save_folder,
-                    f'epoch_{epoch}_acc_{acc:.3f}_cover_{cover_rate:.3f}.pth'))
+        camera_results = {}
+        for camera_name in eval_cameras:
+            logging.info(f'Validating on {camera_name}...')
+            camera_results[camera_name] = validate_unified(
+                epoch,
+                anchor_nets[camera_name],
+                localnet,
+                val_loaders[camera_name],
+                anchors,
+                args,
+                eval_name=camera_name,
+                eval_grid_size=val_grid_sizes[camera_name])
+
+        summary = summarize_camera_metrics(
+            camera_results,
+            selection_metric=args.val_selection_metric,
+            gap_weight=args.val_gap_weight)
+
+        if is_main_process():
+            for camera_name in eval_cameras:
+                results = camera_results[camera_name]
+                score = get_graspnet_score(results)
+                coverage = get_coverage_rate(results)
+                log_camera_validation(tb, camera_name, results, epoch, use_detr)
+                logging.info(f'[{camera_name}] Val Loss: {results["loss"]:.4f}')
+                logging.info(
+                    f'[{camera_name}] Score: {score:.3f}  Coverage: {coverage:.3f}'
+                )
+                log_match_result(results, dis_criterion, rot_criterion)
+
+            tb.add_scalar('val/summary/mean_score', summary['mean_score'],
+                          epoch)
+            tb.add_scalar('val/summary/worst_score', summary['worst_score'],
+                          epoch)
+            tb.add_scalar('val/summary/score_gap', summary['score_gap'], epoch)
+            tb.add_scalar('val/summary/selection_score',
+                          summary['selection_score'], epoch)
+            logging.info(
+                f'Validation summary: mean={summary["mean_score"]:.3f}, '
+                f'worst={summary["worst_score"]:.3f}, '
+                f'gap={summary["score_gap"]:.3f}, '
+                f'select({summary["selection_metric"]})={summary["selection_score"]:.3f}'
+            )
+
+            is_best = summary['selection_score'] >= best_selection_score
+            if is_best:
+                best_selection_score = summary['selection_score']
+
+            checkpoint_payload = build_checkpoint_payload(
+                anchor_nets, localnet, optimizer, anchors, epoch, summary,
+                hggd_checkpoint_paths)
+            checkpoint_payload['best_selection_score'] = best_selection_score
+            torch.save(checkpoint_payload,
+                       os.path.join(save_folder, 'latest.pth'))
+
+            if epoch % save_freq == 0:
+                epoch_name = (
+                    f'epoch_{epoch}_select_{summary["selection_score"]:.3f}'
+                    f'_worst_{summary["worst_score"]:.3f}'
+                    f'_mean_{summary["mean_score"]:.3f}.pth')
+                torch.save(checkpoint_payload,
+                           os.path.join(save_folder, epoch_name))
+
+            if is_best:
+                torch.save(checkpoint_payload,
+                           os.path.join(save_folder, 'best.pth'))
+                best_name = (f'best_{summary["selection_metric"]}_'
+                             f'{best_selection_score:.3f}_'
+                             f'worst_{summary["worst_score"]:.3f}_'
+                             f'gap_{summary["score_gap"]:.3f}.pth')
+                torch.save(checkpoint_payload,
+                           os.path.join(save_folder, best_name))
+                logging.info('Best checkpoint updated.')
 
     if is_main_process():
         logging.info('Training completed!')
 
-    # multi gpu
     if args.world_size > 1:
         torch.distributed.destroy_process_group()
 

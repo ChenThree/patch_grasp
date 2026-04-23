@@ -20,6 +20,7 @@ from .fusion_modules import (HypergMLPHierarchicalFusion,
                              PerceiverHierarchicalFusion,
                              GatedHierarchicalFusion)
 from .detr_head import GroupDETRGraspHead
+from .gradient_reversal import GradientReversal
 
 
 class PointMLPGeometryEncoder(nn.Module):
@@ -234,6 +235,12 @@ class ResMLP(nn.Module):
         return F.relu(x1 + self.net(x2), inplace=True)
 
 
+def build_domain_classifier(in_dim, dropout_p, neck_dim=256):
+    return nn.Sequential(nn.Linear(in_dim, neck_dim), nn.LayerNorm(neck_dim),
+                         nn.ReLU(inplace=True), nn.Dropout(dropout_p),
+                         nn.Linear(neck_dim, 2))
+
+
 class UnifiedPatchMultiGraspNet(nn.Module):
     """Unified Patch Multi-Grasp Net.
 
@@ -268,6 +275,8 @@ class UnifiedPatchMultiGraspNet(nn.Module):
                  embed_dim=64,
                  dropout_p=0.2,
                  use_info=True,
+                 use_grl=False,
+                 grl_alpha=1.0,
                  use_detr_head=False,
                  detr_num_queries=32,
                  detr_group_size=4):
@@ -277,6 +286,7 @@ class UnifiedPatchMultiGraspNet(nn.Module):
         self.theta_k_cls = theta_k_cls
         self.feat_dim = feat_dim
         self.anchor_w = anchor_w
+        self.use_grl = use_grl
         self.use_detr_head = use_detr_head
 
         # Validate options
@@ -292,6 +302,7 @@ class UnifiedPatchMultiGraspNet(nn.Module):
         logging.info(f'  Feature dim: {feat_dim}')
         logging.info(f'  Num points: {num_points}')
         logging.info(f'  Use DETR head: {use_detr_head}')
+        logging.info(f'  Use GRL: {use_grl}')
         if use_detr_head:
             logging.info(f'    DETR queries: {detr_num_queries}')
             logging.info(f'    DETR group size: {detr_group_size}')
@@ -353,9 +364,20 @@ class UnifiedPatchMultiGraspNet(nn.Module):
         elif fusion_type == 'gated':
             self.fusion = GatedHierarchicalFusion(vis_dims, vis_dims)
 
-        # Feature pooling (only for non-DETR head)
+        self.num_feature_scales = len(vis_dims)
+        self.multiscale_token_projs = nn.ModuleList([
+            nn.Identity() if dim == feat_dim else nn.Linear(dim, feat_dim)
+            for dim in vis_dims
+        ])
+        self.multiscale_level_embeds = nn.Parameter(
+            torch.zeros(1, self.num_feature_scales, feat_dim))
+
+        # Keep DETR memory compact by capping each stage to a fixed token budget.
+        self.max_detr_tokens_per_stage = 64
+
         if not use_detr_head:
-            self.pool = nn.AdaptiveAvgPool2d(1)
+            self.multiscale_pool_fusion = ResMLP(
+                feat_dim * self.num_feature_scales, feat_dim)
 
         # Grasp Head
         if use_detr_head:
@@ -373,7 +395,21 @@ class UnifiedPatchMultiGraspNet(nn.Module):
                                                dropout_p=dropout_p,
                                                use_info=use_info)
 
+        if self.use_grl:
+            domain_input_dim = (self.grasp_head.query_dim
+                                if use_detr_head else feat_dim)
+            self.grl = GradientReversal(alpha=grl_alpha)
+            self.domain_classifier = build_domain_classifier(
+                domain_input_dim, dropout_p)
+
         self._init_weights()
+
+    def set_grl_alpha(self, alpha):
+        if self.use_grl:
+            self.grl.set_alpha(alpha)
+
+    def _forward_domain_classifier(self, feat):
+        return self.domain_classifier(self.grl(feat))
 
     def _init_weights(self):
         """Initialize weights."""
@@ -384,6 +420,35 @@ class UnifiedPatchMultiGraspNet(nn.Module):
             elif isinstance(m, (nn.LayerNorm, nn.BatchNorm1d, nn.BatchNorm2d)):
                 nn.init.constant_(m.weight, 1)
                 nn.init.constant_(m.bias, 0)
+
+    @staticmethod
+    def _pool_token_sequence(tokens, max_tokens=None):
+        """Downsample long token sequences while preserving channel dim."""
+        if max_tokens is None or tokens.size(1) <= max_tokens:
+            return tokens
+
+        pooled = F.adaptive_avg_pool1d(tokens.transpose(1, 2), max_tokens)
+        return pooled.transpose(1, 2).contiguous()
+
+    def _prepare_multiscale_tokens(self, fused_feats, max_tokens=None):
+        """Project heterogeneous stage features into a shared token space."""
+        multiscale_tokens = []
+
+        for stage_idx, (feat, proj) in enumerate(
+                zip(fused_feats, self.multiscale_token_projs)):
+            if feat.dim() == 4:
+                stage_tokens = feat.flatten(2).permute(0, 2, 1).contiguous()
+            else:
+                stage_tokens = feat
+
+            stage_tokens = proj(stage_tokens)
+            stage_tokens = self._pool_token_sequence(stage_tokens, max_tokens)
+            stage_tokens = (
+                stage_tokens +
+                self.multiscale_level_embeds[:, stage_idx:stage_idx + 1])
+            multiscale_tokens.append(stage_tokens)
+
+        return multiscale_tokens
 
     def forward(self, patches, points):
         """Forward pass.
@@ -425,26 +490,33 @@ class UnifiedPatchMultiGraspNet(nn.Module):
             fused_feats = self.fusion(visual_feats, geom_feats)  # List[Tensor]
 
         if self.use_detr_head:
-            # DETR head: use sequence features (B, H*W, C) or (B, N, C)
-            last_feat = fused_feats[-1]
-            if last_feat.dim() == 4:
-                # Visual features: (B, C, H, W) -> (B, H*W, C)
-                B, C, H, W = last_feat.shape
-                final_feat = last_feat.flatten(2).permute(0, 2,
-                                                          1)  # (B, H*W, C)
-            else:
-                # Geometry features: (B, N, C) - already in sequence format
-                final_feat = last_feat  # (B, N, C)
+            # Build compact multi-scale memory instead of only using the last
+            # stage. Early high-resolution features are pooled to keep memory
+            # length bounded.
+            multiscale_tokens = self._prepare_multiscale_tokens(
+                fused_feats, max_tokens=self.max_detr_tokens_per_stage)
+            final_feat = torch.cat(multiscale_tokens, dim=1)
         else:
-            # Traditional head: pool to (B, C)
-            final_feat = self.pool(fused_feats[-1]).flatten(1)  # (B, feat_dim)
+            # Aggregate all scales before the MLP head so coarse and fine cues
+            # can jointly contribute to anchor classification and offsets.
+            multiscale_tokens = self._prepare_multiscale_tokens(fused_feats)
+            pooled_scales = [tokens.mean(dim=1) for tokens in multiscale_tokens]
+            final_feat = self.multiscale_pool_fusion(
+                pooled_scales[-1], torch.cat(pooled_scales, dim=-1))
 
         # Grasp prediction
         predictions = self.grasp_head(final_feat)
 
+        if self.use_grl and self.training:
+            domain_feat = (predictions['query_features']
+                           if self.use_detr_head else final_feat)
+            predictions['source_cls'] = self._forward_domain_classifier(
+                domain_feat)
+
         # Also return intermediate features for potential auxiliary losses
         predictions['visual_feats'] = visual_feats
         predictions['fused_feats'] = fused_feats
+        predictions['multiscale_tokens'] = multiscale_tokens
 
         return predictions
 

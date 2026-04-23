@@ -263,6 +263,124 @@ def center2dtopc(rect_ggs: List,
 
 
 @torch.no_grad()
+def apply_local_sensor_augmentation(all_patches,
+                                    all_partial_pcs=None,
+                                    all_full_pcs=None,
+                                    aug_config=None):
+    if aug_config is None or not aug_config.get('enabled', False):
+        return all_patches, all_partial_pcs, all_full_pcs
+    if all_patches is None or all_patches.numel() == 0:
+        return all_patches, all_partial_pcs, all_full_pcs
+
+    rgb = all_patches[..., :3]
+    depth = all_patches[..., 3:5]
+    valid_depth_mask = depth > 0
+    device = all_patches.device
+    batch_size, height, width = all_patches.shape[:3]
+
+    rgb_jitter = float(aug_config.get('rgb_jitter', 0.0))
+    if rgb_jitter > 0:
+        brightness = 1 + (torch.rand(
+            (batch_size, 1, 1, 1), device=device) - 0.5) * 2 * rgb_jitter
+        contrast = 1 + (torch.rand(
+            (batch_size, 1, 1, 1), device=device) - 0.5) * 2 * rgb_jitter
+        saturation = 1 + (torch.rand(
+            (batch_size, 1, 1, 1), device=device) - 0.5) * 2 * rgb_jitter
+        rgb_mean = rgb.mean(dim=-1, keepdim=True)
+        rgb = (rgb - rgb_mean) * saturation + rgb_mean
+        global_mean = rgb.mean(dim=(1, 2, 3), keepdim=True)
+        rgb = (rgb - global_mean) * contrast + global_mean
+        rgb = rgb * brightness
+
+    rgb_gamma = float(aug_config.get('rgb_gamma', 0.0))
+    if rgb_gamma > 0:
+        gamma = 1 + (torch.rand(
+            (batch_size, 1, 1, 1), device=device) - 0.5) * 2 * rgb_gamma
+        rgb = torch.pow(torch.clamp(rgb, 0, 1), gamma)
+
+    blur_prob = float(aug_config.get('rgb_blur_prob', 0.0))
+    if blur_prob > 0:
+        blur_mask = torch.rand(batch_size, device=device) < blur_prob
+        if blur_mask.any():
+            blurred = F.avg_pool2d(rgb.permute(0, 3, 1, 2),
+                                   kernel_size=3,
+                                   stride=1,
+                                   padding=1).permute(0, 2, 3, 1)
+            rgb[blur_mask] = blurred[blur_mask]
+
+    channel_dropout = float(aug_config.get('channel_dropout', 0.0))
+    if channel_dropout > 0:
+        rgb_drop_mask = torch.rand(batch_size, device=device) < channel_dropout
+        depth_drop_mask = torch.rand(batch_size,
+                                     device=device) < channel_dropout
+        if rgb_drop_mask.any():
+            rgb[rgb_drop_mask] = 0
+        if depth_drop_mask.any():
+            depth[depth_drop_mask] = 0
+
+    depth_noise = float(aug_config.get('depth_noise', 0.0))
+    if depth_noise > 0:
+        depth = depth + torch.randn_like(depth) * depth_noise
+
+    depth_quantize = float(aug_config.get('depth_quantize', 0.0))
+    if depth_quantize > 0:
+        depth = torch.round(depth / depth_quantize) * depth_quantize
+
+    depth = torch.where(valid_depth_mask, depth, torch.zeros_like(depth))
+    depth = depth.clamp(min=0)
+
+    depth_dropout = float(aug_config.get('depth_dropout', 0.0))
+    if depth_dropout > 0:
+        drop_mask = torch.rand((batch_size, height, width, 1),
+                               device=device) < depth_dropout
+        depth = depth.masked_fill(drop_mask.expand_as(depth), 0)
+
+    hole_prob = float(aug_config.get('hole_prob', 0.0))
+    hole_size = int(aug_config.get('hole_size', 0))
+    if hole_prob > 0 and hole_size > 0:
+        min_hole = max(1, hole_size // 2)
+        max_hole = max(min_hole, hole_size)
+        for batch_idx in range(batch_size):
+            if torch.rand(1, device=device).item() >= hole_prob:
+                continue
+            current_hole = int(
+                torch.randint(min_hole, max_hole + 1, (1, ),
+                              device=device).item())
+            top = int(
+                torch.randint(0,
+                              max(height - current_hole + 1, 1), (1, ),
+                              device=device).item())
+            left = int(
+                torch.randint(0,
+                              max(width - current_hole + 1, 1), (1, ),
+                              device=device).item())
+            depth[batch_idx, top:top + current_hole,
+                  left:left + current_hole] = 0
+            rgb[batch_idx, top:top + current_hole, left:left + current_hole] = 0
+
+    all_patches[..., :3] = rgb.clamp(0, 1)
+    all_patches[..., 3:5] = depth
+
+    point_jitter = float(aug_config.get('point_jitter', 0.0))
+    point_dropout = float(aug_config.get('point_dropout', 0.0))
+
+    def _augment_points(points):
+        if points is None or points.numel() == 0:
+            return points
+        if point_jitter > 0:
+            points[..., :3] += torch.randn_like(points[..., :3]) * point_jitter
+        if point_dropout > 0:
+            drop_mask = torch.rand(points.shape[:2],
+                                   device=points.device) < point_dropout
+            points = points.masked_fill(drop_mask[..., None], 0)
+        return points
+
+    all_partial_pcs = _augment_points(all_partial_pcs)
+    all_full_pcs = _augment_points(all_full_pcs)
+    return all_patches, all_partial_pcs, all_full_pcs
+
+
+@torch.no_grad()
 def process_local_data(data_list,
                        group_num,
                        center_num,
@@ -272,7 +390,8 @@ def process_local_data(data_list,
                        max_width=0.10,
                        sample_fullpc=True,
                        aug_scale=False,
-                       aug_theta=False):
+                       aug_theta=False,
+                       sensor_aug_cfg=None):
     # get local data
     all_partial_pcs = None
     all_full_pcs = None
@@ -465,6 +584,10 @@ def process_local_data(data_list,
             # width filter
             mask = (gg_labels[i][:, -1] < 0.16)
             gg_labels[i] = gg_labels[i][mask]
+
+    if sensor_aug_cfg is not None and sensor_aug_cfg.get('enabled', False):
+        all_patches, all_partial_pcs, all_full_pcs = apply_local_sensor_augmentation(
+            all_patches, all_partial_pcs, all_full_pcs, sensor_aug_cfg)
     return all_centers, all_patches, all_partial_pcs, all_full_pcs, gg_labels, total_labels
 
 

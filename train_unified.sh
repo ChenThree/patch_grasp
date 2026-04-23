@@ -1,6 +1,6 @@
 #!/bin/bash
-# DETR training script for single GPU training
-# Usage: bash train_detr.sh
+# UnifiedPatchMultiGraspNet training script
+# Usage: bash train_unified.sh
 
 # NCCL environment variables (optional, for avoiding conflicts)
 export NCCL_P2P_DISABLE=0
@@ -28,8 +28,10 @@ LOCAL_DATA_PATH='/ssd2/grasp_group/local_realsense_adapt_obj_0.02-rand0.1_512x64
 # ========================================
 # HGGD checkpoint for 2D grasp detection
 HGGD_CHECKPOINT='./checkpoints/graspnet_hggd_realsense'
-# Pretrained checkpoint (optional, for resuming or fine-tuning)
+# Pretrained checkpoint (optional, for fine-tuning)
 CHECKPOINT=''
+# Resume checkpoint (restores epoch, optimizer and best metric)
+RESUME=''
 
 # ========================================
 # Training Hyperparameters
@@ -75,6 +77,37 @@ USE_DETR=true
 DETR_NUM_QUERIES=64
 DETR_GROUP_SIZE=1
 WEIGHT_DECAY=1e-4
+
+# ========================================
+# GRL / Domain Adaptation
+# ========================================
+USE_GRL=false
+GRL_ALPHA=1.0
+GRL_LOSS_WEIGHT=0.1
+GRL_SCHEDULE='dann'   # 'fixed' / 'linear' / 'dann'
+GRL_WARMUP_EPOCHS=1
+
+# ========================================
+# Validation / Checkpoint Selection
+# ========================================
+VAL_SELECTION_METRIC='worst'   # 'worst' / 'mean' / 'penalized_mean'
+VAL_GAP_WEIGHT=0.5
+
+# ========================================
+# Patch-level Sensor Augmentation
+# ========================================
+PATCH_SENSOR_AUG=false
+PATCH_RGB_JITTER=0.0
+PATCH_RGB_GAMMA=0.0
+PATCH_RGB_BLUR_PROB=0.0
+PATCH_DEPTH_NOISE=0.0
+PATCH_DEPTH_QUANTIZE=0.0
+PATCH_DEPTH_DROPOUT=0.0
+PATCH_HOLE_PROB=0.0
+PATCH_HOLE_SIZE=0
+PATCH_CHANNEL_DROPOUT=0.0
+POINT_DROPOUT=0.0
+POINT_JITTER=0.0
 
 # ========================================
 # Training Modes (true/false)
@@ -132,11 +165,32 @@ cmd="CUDA_VISIBLE_DEVICES=${GPUS} python train_unified.py \
   --hggd-checkpoint ${HGGD_CHECKPOINT} \
   --detr-num-queries ${DETR_NUM_QUERIES} \
   --detr-group-size ${DETR_GROUP_SIZE} \
+  --grl-alpha ${GRL_ALPHA} \
+  --grl-loss-weight ${GRL_LOSS_WEIGHT} \
+  --grl-schedule ${GRL_SCHEDULE} \
+  --grl-warmup-epochs ${GRL_WARMUP_EPOCHS} \
+  --val-selection-metric ${VAL_SELECTION_METRIC} \
+  --val-gap-weight ${VAL_GAP_WEIGHT} \
+  --patch-rgb-jitter ${PATCH_RGB_JITTER} \
+  --patch-rgb-gamma ${PATCH_RGB_GAMMA} \
+  --patch-rgb-blur-prob ${PATCH_RGB_BLUR_PROB} \
+  --patch-depth-noise ${PATCH_DEPTH_NOISE} \
+  --patch-depth-quantize ${PATCH_DEPTH_QUANTIZE} \
+  --patch-depth-dropout ${PATCH_DEPTH_DROPOUT} \
+  --patch-hole-prob ${PATCH_HOLE_PROB} \
+  --patch-hole-size ${PATCH_HOLE_SIZE} \
+  --patch-channel-dropout ${PATCH_CHANNEL_DROPOUT} \
+  --point-dropout ${POINT_DROPOUT} \
+  --point-jitter ${POINT_JITTER} \
   --weight-decay ${WEIGHT_DECAY}"
 
 # Add optional checkpoint if specified
 if [ -n "$CHECKPOINT" ]; then
   cmd="${cmd} --checkpoint ${CHECKPOINT}"
+fi
+
+if [ -n "$RESUME" ]; then
+  cmd="${cmd} --resume ${RESUME}"
 fi
 
 # Add boolean flags
@@ -168,10 +222,18 @@ if [ "$USE_DETR" = true ]; then
   cmd="${cmd} --use-detr"
 fi
 
+if [ "$USE_GRL" = true ]; then
+  cmd="${cmd} --use-grl"
+fi
+
+if [ "$PATCH_SENSOR_AUG" = true ]; then
+  cmd="${cmd} --patch-sensor-aug"
+fi
+
 cmd="${cmd} --shell-script \"$0\""
 
 echo "========================================="
-echo "DETR Training Configuration"
+echo "Unified Training Configuration"
 echo "========================================="
 echo "Description: ${DESCRIPTION}"
 echo "Mode: ${MODE}"
@@ -184,6 +246,9 @@ echo "Center Num: ${CENTER_NUM}"
 echo "Learning Rate: ${LR}"
 echo "DETR Queries: ${DETR_NUM_QUERIES}"
 echo "DETR Group Size: ${DETR_GROUP_SIZE}"
+echo "Use GRL: ${USE_GRL}"
+echo "Use Patch Sensor Aug: ${PATCH_SENSOR_AUG}"
+echo "Validation Metric: ${VAL_SELECTION_METRIC}"
 echo "========================================="
 echo ""
 echo "Running command:"

@@ -75,6 +75,11 @@ def get_grasp_infos(theta_cls, theta_offset, width_reg):
     return torch.cat([theta, w], 1)
 
 
+def build_domain_classifier(in_dim, dropout_p, neck_dim=256):
+    return nn.Sequential(LinearLNReLU(in_dim, neck_dim), nn.Dropout(dropout_p),
+                         nn.Linear(neck_dim, 2))
+
+
 class PointMultiGraspNet(nn.Module):
 
     def __init__(self,
@@ -91,7 +96,9 @@ class PointMultiGraspNet(nn.Module):
                  anchor_w=100.0,
                  dropout_p=0.2,
                  mode='pointmlp',
-                 use_info=True):
+                 use_info=True,
+                 use_grl=False,
+                 grl_alpha=1.0):
         super().__init__()
         self.mode = mode
         self.anchor_w = anchor_w
@@ -100,6 +107,7 @@ class PointMultiGraspNet(nn.Module):
         self.dropout_p = dropout_p
         self.in_dim = in_dim
         self.use_info = use_info
+        self.use_grl = use_grl
         # Save original embed_dim for pointnn mode
         original_embed_dim = embed_dim
         embed_dim //= 16  # to align with patchnet
@@ -219,6 +227,7 @@ class PointMultiGraspNet(nn.Module):
         else:
             raise RuntimeError(f'Network mode {mode} not found!')
 
+        domain_input_dim = point_feat_dim if mode == 'hybridpointnn' else mid_dim
         self.feature_project = nn.Sequential(
             LinearLNReLU(point_feat_dim, mid_dim), nn.Dropout(dropout_p))
 
@@ -243,6 +252,11 @@ class PointMultiGraspNet(nn.Module):
         self.offset_reg = nn.Sequential(LinearLNReLU(mid_dim, neck_dim),
                                         nn.Dropout(dropout_p),
                                         nn.Linear(neck_dim, k_cls * 3))
+        if self.use_grl:
+            self.grl = GradientReversal(alpha=grl_alpha)
+            self.domain_classifier = build_domain_classifier(domain_input_dim,
+                                                             dropout_p,
+                                                             neck_dim=neck_dim)
 
         # init weights
         for m in self.modules():
@@ -256,6 +270,13 @@ class PointMultiGraspNet(nn.Module):
                 nn.init.kaiming_normal_(m.weight)
                 if m.bias is not None:
                     nn.init.constant_(m.bias, 0)
+
+    def set_grl_alpha(self, alpha):
+        if self.use_grl:
+            self.grl.set_alpha(alpha)
+
+    def _forward_domain_classifier(self, feat):
+        return self.domain_classifier(self.grl(feat))
 
     def forward(self, points, patches=None):
         # stage0: get features
@@ -297,7 +318,8 @@ class PointMultiGraspNet(nn.Module):
             # points: [B, N, 6] -> [xyz: 0-2, features: 3-5] (features can be rgb or other)
             # in_dim=6, so pass all 6 channels as features, and xyz as coordinates
             features = self.pointpn(
-                points.transpose(1, 2).contiguous(),  # features: all channels [B, 6, N]
+                points.transpose(
+                    1, 2).contiguous(),  # features: all channels [B, 6, N]
                 points[..., :3].contiguous())  # xyz coordinates [B, N, 3]
         elif self.mode == 'pointnn':
             # Point-NN takes xyz as input [B, N, 3] (non-parametric)
@@ -312,6 +334,10 @@ class PointMultiGraspNet(nn.Module):
             if patches is not None:
                 features, pred, offset, theta_cls, theta_offset, width_reg = self.hybridnet(
                     patches)
+                if self.use_grl and self.training:
+                    source_cls = self._forward_domain_classifier(features)
+                    return (features, pred, offset, theta_cls, theta_offset,
+                            width_reg, source_cls)
                 return features, pred, offset, theta_cls, theta_offset, width_reg
             else:
                 raise ValueError(
@@ -330,6 +356,10 @@ class PointMultiGraspNet(nn.Module):
             f = self.feat_layer(f, torch.cat([f, info], 1))
         pred = self.anchor_cls(f)
         offset = self.offset_reg(f).view(-1, self.k_cls, 3)
+        if self.use_grl and self.training:
+            source_cls = self._forward_domain_classifier(f)
+            return (features, pred, offset, theta_cls, theta_offset, width_reg,
+                    source_cls)
 
         return features, pred, offset, theta_cls, theta_offset, width_reg
 
@@ -349,6 +379,7 @@ class PatchMultiGraspNet(nn.Module):
                  use_sam=False,
                  use_info=False,
                  use_grl=False,
+                 grl_alpha=1.0,
                  pool='avg'):
         super().__init__()
         self.anchor_w = anchor_w
@@ -610,6 +641,8 @@ class PatchMultiGraspNet(nn.Module):
             # no padding to get linear
             self.pool_layer = nn.Conv2d(feat_dim, feat_dim, 4, 1, 0)
 
+        domain_input_dim = (self.hybridnet.theta_cls.in_features
+                            if mode == 'hybridpointnn' else feat_dim)
         info_dim, neck_dim = 2, 256
         # heads
         if mode == 'e2cnncoordresnet':
@@ -651,10 +684,10 @@ class PatchMultiGraspNet(nn.Module):
                                        nn.Linear(neck_dim, theta_k_cls))
 
         if self.use_grl:
-            self.grl_layer = nn.Sequential(GradientReversal(alpha=1.0),
-                                           LinearLNReLU(feat_dim, neck_dim),
-                                           nn.Dropout(dropout_p),
-                                           nn.Linear(neck_dim, 2))
+            self.grl = GradientReversal(alpha=grl_alpha)
+            self.domain_classifier = build_domain_classifier(domain_input_dim,
+                                                             dropout_p,
+                                                             neck_dim=neck_dim)
 
         if self.anchor_upsample:
             # grasp detection as super resolution
@@ -695,12 +728,23 @@ class PatchMultiGraspNet(nn.Module):
                 if m.bias is not None:
                     nn.init.constant_(m.bias, 0)
 
+    def set_grl_alpha(self, alpha):
+        if self.use_grl:
+            self.grl.set_alpha(alpha)
+
+    def _forward_domain_classifier(self, feat):
+        return self.domain_classifier(self.grl(feat))
+
     def forward(self, patches):
         # HybridPointNN mode - direct pass to hybridnet
         if self.mode == 'hybridpointnn':
             # patches are [B, H, W, 6] already
             features, pred, offset, theta_cls, theta_offset, width_reg = self.hybridnet(
                 patches)
+            if self.use_grl and self.training:
+                source_cls = self._forward_domain_classifier(features)
+                return (features, pred, offset, theta_cls, theta_offset,
+                        width_reg, source_cls)
             return features, pred, offset, theta_cls, theta_offset, width_reg
 
         patches = patches.permute(0, 3, 1, 2).contiguous()
@@ -805,6 +849,10 @@ class PatchMultiGraspNet(nn.Module):
                     f = self.feat_layer(f, torch.cat([f, info], 1))
                 pred = self.anchor_cls(f)
                 offset = self.offset_reg(f).view(-1, self.k_cls, 3)
+                if self.use_grl and self.training:
+                    source_cls = self._forward_domain_classifier(f)
+                    return (features, pred, offset, theta_cls, theta_offset,
+                            width_reg, source_cls)
 
                 return features, pred, offset, theta_cls, theta_offset, width_reg
 
@@ -840,8 +888,9 @@ class PatchMultiGraspNet(nn.Module):
             pred = self.anchor_cls(f)
             offset = self.offset_reg(f).view(-1, self.k_cls, 3)
         if self.use_grl and self.training:
-            source_cls = self.grl_layer(f)
-            return features, pred, offset, theta_cls, theta_offset, width_reg, source_cls
+            source_cls = self._forward_domain_classifier(f)
+            return (features, pred, offset, theta_cls, theta_offset, width_reg,
+                    source_cls)
         return features, pred, offset, theta_cls, theta_offset, width_reg
 
 

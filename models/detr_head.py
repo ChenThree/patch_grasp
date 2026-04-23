@@ -40,6 +40,7 @@ class GroupDETRGraspHead(nn.Module):
 
         self.num_queries = num_queries
         self.group_size = group_size
+        self.query_dim = query_dim
         self.total_candidates = num_queries * group_size
 
         self.queries = nn.Parameter(torch.randn(1, num_queries, query_dim))
@@ -74,9 +75,12 @@ class GroupDETRGraspHead(nn.Module):
         self.offset_pred = nn.Sequential(nn.Linear(query_dim, query_dim // 2),
                                          nn.ReLU(),
                                          nn.Linear(query_dim // 2, 3))
+        # Predict confidence logits and apply sigmoid only for inference-time
+        # ranking / decoding. Keeping logits improves BCE stability and allows
+        # matching cost to stay aligned with final ranking.
         self.confidence_pred = nn.Sequential(
             nn.Linear(query_dim, query_dim // 2), nn.ReLU(),
-            nn.Linear(query_dim // 2, 1), nn.Sigmoid())
+            nn.Linear(query_dim // 2, 1))
 
         self._init_weights()
 
@@ -104,7 +108,8 @@ class GroupDETRGraspHead(nn.Module):
                 'betas': (B, total_candidates, 1) in radians [-pi/2, pi/2]
                 'widths': (B, total_candidates, 1)
                 'offsets': (B, total_candidates, 3)
-                'confidences': (B, total_candidates, 1)
+                'confidence_logits': (B, total_candidates, 1)
+                'confidences': (B, total_candidates, 1) after sigmoid
                 'query_features': (B, total_candidates, query_dim)
             }
         """
@@ -124,7 +129,8 @@ class GroupDETRGraspHead(nn.Module):
         betas = self.beta_pred(decoded_flat) * (math.pi / 2)
         widths = self.width_pred(decoded_flat)
         offsets = self.offset_pred(decoded_flat)
-        confidences = self.confidence_pred(decoded_flat)
+        confidence_logits = self.confidence_pred(decoded_flat)
+        confidences = torch.sigmoid(confidence_logits)
 
         return {
             'angles': angles,
@@ -132,6 +138,7 @@ class GroupDETRGraspHead(nn.Module):
             'betas': betas,
             'widths': widths,
             'offsets': offsets,
+            'confidence_logits': confidence_logits,
             'confidences': confidences,
             'query_features': decoded_flat
         }
@@ -147,7 +154,8 @@ class DETRGraspLoss(nn.Module):
                  beta_weight=1.0,
                  width_weight=1.0,
                  offset_weight=1.0,
-                 conf_weight=1.0):
+                 conf_weight=1.0,
+                 match_conf_weight=0.25):
         super().__init__()
         self.num_candidates = num_candidates
         self.angle_weight = angle_weight
@@ -156,12 +164,22 @@ class DETRGraspLoss(nn.Module):
         self.width_weight = width_weight
         self.offset_weight = offset_weight
         self.conf_weight = conf_weight
+        self.match_conf_weight = match_conf_weight
         self.register_buffer('empty', torch.tensor([], dtype=torch.long))
 
     @staticmethod
     def _angle_difference(a, b):
         diff = torch.abs(a - b)
         return torch.min(diff, 2 * math.pi - diff)
+
+    @staticmethod
+    def _get_confidence_logits(pred):
+        """Get confidence logits with backward-compatible fallback."""
+        if 'confidence_logits' in pred:
+            return pred['confidence_logits'].squeeze(-1)
+
+        confidences = pred['confidences'].squeeze(-1).clamp(1e-6, 1 - 1e-6)
+        return torch.logit(confidences)
 
     def forward(self, predictions, targets):
         """Compute Hungarian-matched DETR loss for grasp prediction."""
@@ -190,12 +208,12 @@ class DETRGraspLoss(nn.Module):
             if 'betas' not in tgt:
                 tgt['betas'] = torch.zeros_like(tgt['angles'])
 
-            num_candidates = pred['confidences'].shape[0]
+            conf_logits = self._get_confidence_logits(pred)
+            num_candidates = conf_logits.shape[0]
             if tgt['angles'].numel() == 0:
-                conf_loss = F.binary_cross_entropy(
-                    pred['confidences'].squeeze(-1),
-                    torch.zeros(num_candidates,
-                                device=pred['confidences'].device))
+                conf_loss = F.binary_cross_entropy_with_logits(
+                    conf_logits,
+                    torch.zeros(num_candidates, device=conf_logits.device))
                 loss_dict['conf_loss'] += conf_loss
                 total_loss += self.conf_weight * conf_loss
                 continue
@@ -232,11 +250,10 @@ class DETRGraspLoss(nn.Module):
                                self.width_weight * width_loss +
                                self.offset_weight * offset_loss)
 
-            target_conf = torch.zeros(num_candidates,
-                                      device=pred['confidences'].device)
+            target_conf = torch.zeros(num_candidates, device=conf_logits.device)
             target_conf[matched_pred_idx] = 1.0
-            conf_loss = F.binary_cross_entropy(pred['confidences'].squeeze(-1),
-                                               target_conf)
+            conf_loss = F.binary_cross_entropy_with_logits(
+                conf_logits, target_conf)
 
             loss_dict['conf_loss'] += conf_loss
             total_loss += self.conf_weight * conf_loss
@@ -250,7 +267,6 @@ class DETRGraspLoss(nn.Module):
     def hungarian_match(self, pred, tgt):
         """Perform Hungarian matching between predictions and targets."""
         K = tgt['angles'].size(0)
-        N = pred['angles'].shape[0]
 
         if K == 0:
             return {'pred_idx': self.empty, 'gt_idx': self.empty}
@@ -281,13 +297,20 @@ class DETRGraspLoss(nn.Module):
                                  pred_offsets.unsqueeze(0),
                                  dim=-1)
 
+        # Align matching with inference ranking: a candidate that is a better
+        # geometric fit and already has higher objectness should be preferred.
+        conf_logits = self._get_confidence_logits(pred)
+        conf_cost = F.softplus(-conf_logits).unsqueeze(0).expand(K, -1)
+
         cost_matrix = (self.angle_weight * angle_diff +
                        self.gamma_weight * gamma_diff +
                        self.beta_weight * beta_diff +
                        self.width_weight * width_diff +
-                       self.offset_weight * offset_diff)
+                       self.offset_weight * offset_diff +
+                       self.match_conf_weight * conf_cost)
 
-        row_ind, col_ind = linear_sum_assignment(cost_matrix.cpu().numpy())
+        row_ind, col_ind = linear_sum_assignment(
+            cost_matrix.detach().float().cpu().numpy())
         return {
             'pred_idx':
             torch.tensor(col_ind,
